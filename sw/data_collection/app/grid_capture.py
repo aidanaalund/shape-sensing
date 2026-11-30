@@ -9,7 +9,7 @@ Keys (in the preview window):
   SPACE        save image at the current position and advance to the next empty one
   arrows/WASD  move the current position without saving (to retake one)
   n            skip to the next empty position
-  c            open the camera driver settings dialog (exposure, WB, focus)
+  r            start / stop a continuous recording (for footage, see replay.py)
   q / ESC      stop (also: close the window, or Ctrl+C in the terminal); rerun to resume
 
 Run with no arguments to pick the settings in a setup window (last used values are remembered).
@@ -289,6 +289,7 @@ class Camera:
         self._frame, self._t = None, 0.0
         self._stop = threading.Event()
         self._settings = threading.Event()
+        self._listeners = []  # fn(frame, t) for every frame read, on this camera's thread (recording)
         Camera._all.append(self)
         self._thread = threading.Thread(target=self._run, name=self.label, daemon=True)
         self._thread.start()
@@ -322,17 +323,19 @@ class Camera:
                 if not self._connect():
                     self._stop.wait(self.retry_every)
                     continue
-                last_ok = time.time()
+                last_ok = time.monotonic()
             if self._settings.is_set():  # done here so only this thread touches self.cap
                 self._settings.clear()
                 self.cap.set(cv2.CAP_PROP_SETTINGS, 1)
             ok, frame = self.cap.read()
-            now = time.time()
+            now = time.monotonic()  # same clock as the MCU readings
             if ok:
                 last_ok = now
                 self.shape = frame.shape
                 with self._lock:
                     self._frame, self._t = frame, now
+                for fn in tuple(self._listeners):
+                    fn(frame, now)
             elif now - last_ok > self.reconnect_after:
                 print(f"{self.label}: lost, reconnecting...")
                 self.cap.release()
@@ -340,17 +343,25 @@ class Camera:
             else:
                 self._stop.wait(0.01)  # don't busy-spin on failed reads
 
-    def latest(self, max_age=0.5):
-        """Copy of the newest frame, or None if the camera is disconnected or stalled."""
+    def latest(self, max_age=0.5, stamped=False):
+        """Copy of the newest frame, or None if the camera is disconnected or stalled.
+        With `stamped`, (frame, time.monotonic() it was read) instead (None, None if no frame)."""
         with self._lock:
-            if self._frame is None or time.time() - self._t > max_age:
-                return None
-            frame = self._frame.copy()
+            if self._frame is None or time.monotonic() - self._t > max_age:
+                return (None, None) if stamped else None
+            frame, t = self._frame.copy(), self._t
         if frame.ndim == 2:  # IR / grayscale cameras give 1 channel, which hconcat/colour drawing can't mix
             frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
         elif frame.shape[2] == 1:
             frame = cv2.cvtColor(frame[:, :, 0], cv2.COLOR_GRAY2BGR)
-        return frame
+        return (frame, t) if stamped else frame
+
+    def add_listener(self, fn):
+        self._listeners.append(fn)
+
+    def remove_listener(self, fn):
+        if fn in self._listeners:
+            self._listeners.remove(fn)
 
     def open_settings(self):
         """Open the driver settings dialog (exposure, WB, focus) on the reader thread."""
@@ -376,8 +387,14 @@ class MirrorCamera:
     idx = property(lambda self: self.src.idx)
     shape = property(lambda self: self.src.shape)
 
-    def latest(self, max_age=0.5):
-        return self.src.latest(max_age)
+    def latest(self, max_age=0.5, stamped=False):
+        return self.src.latest(max_age, stamped)
+
+    def add_listener(self, fn):
+        self.src.add_listener(fn)
+
+    def remove_listener(self, fn):
+        self.src.remove_listener(fn)
 
     def open_settings(self):
         pass
@@ -465,7 +482,7 @@ def draw(frame, done, pos, msg, banner="", counts=None):
         cv2.rectangle(v, (0, 0), (v.shape[1] - 1, v.shape[0] - 41), orange, 6)
         cv2.putText(v, banner, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, orange, 2)
     else:
-        cv2.putText(v, "SPACE take snapshot | WASD move | n next square | m measurement mode | q quit", (10, 25),
+        cv2.putText(v, "SPACE take snapshot | WASD move | n next square | m measurement mode | r record | q quit", (10, 25),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
     return v
 

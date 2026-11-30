@@ -8,6 +8,7 @@
 import csv
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import serial
@@ -15,6 +16,9 @@ import serial
 FIELDNAMES = ['t_ms', 'vref_uv', 'vo1_uv', 'vo2_uv', 'vo3_uv',
               'vo4_uv', 'vo5_uv', 'vo6_uv', 'vo7_uv', 'i1_pa', 'i2_pa',
               'i3_pa', 'i4_pa', 'i5_pa', 'i6_pa', 'i7_pa']
+
+
+HISTORY = 2000  # readings kept in memory (~8 min at 4 Hz)
 
 
 class Mcu:
@@ -28,12 +32,33 @@ class Mcu:
         self._rows = 0
         self.latest = None    # most recent reading as {field: int}, updated even outside snapshots
         self.latest_t = 0.0   # time.monotonic() when `latest` arrived
+        self.history = deque(maxlen=HISTORY)  # (time.monotonic(), reading) of recent readings, for overlays
+        self._listeners = []  # fn(t, reading) for every reading, on the reader thread (recording)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     def send_cmd(self, cmd: str):
         self.ser.write(cmd.encode())
+
+    def add_listener(self, fn):
+        with self._lock:
+            self._listeners.append(fn)
+
+    def remove_listener(self, fn):
+        with self._lock:
+            if fn in self._listeners:
+                self._listeners.remove(fn)
+
+    def recent(self, since: float):
+        """[(t, reading)] of the readings that arrived after time.monotonic() `since`, oldest first."""
+        with self._lock:
+            out = []
+            for item in reversed(self.history):
+                if item[0] <= since:
+                    break
+                out.append(item)
+        return out[::-1]
 
     @property
     def collecting(self) -> bool:
@@ -83,6 +108,9 @@ class Mcu:
                     try:
                         self.latest = {k: int(v) for k, v in row.items()}
                         self.latest_t = time.monotonic()
+                        self.history.append((self.latest_t, self.latest))
+                        for fn in self._listeners:
+                            fn(self.latest_t, self.latest)
                     except ValueError:
                         pass  # garbled line; still saved below if recording
                     if self._writer:
