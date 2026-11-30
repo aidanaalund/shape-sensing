@@ -1,2 +1,6 @@
 # KiCad local history
 **/.history/
+
+# Demo takes: camera videos and renders are too large for git (GitHub rejects files > 100 MB)
+sw/data/demo/**/*.avi
+sw/data/demo/**/*.mp4
