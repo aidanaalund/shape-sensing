@@ -46,3 +46,36 @@ Extra snapshots are saved apart from the grid, so they never count as (or overwr
 ```
 
 Snapshot numbers (`t001`, `t002`, ...) continue from what's already on disk, so resuming an experiment keeps counting.
+
+## Recording footage (with ML / CV overlays)
+
+Press `r` to start a continuous recording of both cameras and the MCU stream, and `r` again to stop. It's saved
+next to the experiment's data, independent of snapshots (you can take snapshots while recording):
+
+```
+<experiment>/recordings/<timestamp>/cam_l.avi, cam_r.avi, frames.csv, sensor.csv, meta.json
+```
+
+Recordings are large (several MB/s per camera at 1080p). Render a video from one with `app/replay.py`, from this
+folder:
+
+```
+python app/replay.py <recording> --overlay ../data_processing/live/ml_overlay.py:MlOverlay \
+    --overlay ../data_processing/live/cv_overlay.py:CvOverlay --mode sync --out demo.mp4
+```
+
+Overlays are plain classes in any `.py` file (`file.py:ClassName`, interface in `app/overlays.py`); the stubs for
+ML inference and CV ground truth are in `../data_processing/live/`. They rerun on the raw recording, so the footage
+can be rendered again whenever the model or the segmentation changes. The same `--overlay` options work live in
+the capture app (`python app --overlay ...`), drawn on the preview.
+
+- `--mode fast` (`--overlay-mode` in the app): each overlay updates as often as it can. ML reruns on every MCU
+  reading, CV whenever it finishes, so ML stays live while CV lags behind.
+- `--mode sync`: all overlays run on the same frames and sensor window and update together, so prediction and
+  ground truth always show the same instant.
+- `--timing live` (replay default): results show up after as long as they took to compute, like in the app.
+  `--timing offline`: every overlay runs on every frame with no latency (slow with CV, but ground truth on every
+  frame).
+
+Overlays run inside the app's Python, so their packages (scikit-learn, scipy, joblib, scikit-image) must be
+installed in this environment, with the same scikit-learn version the model was trained with.

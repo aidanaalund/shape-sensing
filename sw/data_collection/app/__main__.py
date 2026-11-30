@@ -19,9 +19,13 @@ import serial.serialutil
 try:
     from . import grid_capture as cam  # python -m app
     from . import mcu as esp
+    from . import overlays as ovl
+    from .recorder import Recorder
 except ImportError:
     import grid_capture as cam  # python app/
     import mcu as esp
+    import overlays as ovl
+    from recorder import Recorder
 
 SETTINGS_FILE = Path.cwd() / ".grid_capture.json" 
 KEY_LEFT, KEY_UP, KEY_RIGHT, KEY_DOWN = 2424832, 2490368, 2555904, 2621440 # cv2.waitKeyEx
@@ -75,7 +79,13 @@ def main():
     ap.add_argument("--fps", type=int, help="Camera FPS (default: 30)")
     ap.add_argument("--fourcc", help="(default: MJPG)")
     ap.add_argument("--no-gui", action="store_true", help="Don't show the setup window")
+    ap.add_argument("--overlay", action="append", default=[], metavar="FILE.py:CLASS",
+        help="Live overlay, e.g. ../data_processing/live/ml_overlay.py:MlOverlay (repeatable)")
+    ap.add_argument("--overlay-mode", choices=ovl.MODES, default="fast",
+        help="fast: each overlay updates as often as it can (ML stays live while CV lags); "
+             "sync: all overlays run on the same sample and update together (default: fast)")
     a = ap.parse_args()
+    overlay_specs, overlay_mode = a.overlay, a.overlay_mode
 
     # defaults < last used settings < command line; the setup window shows the result
     cfg = {"rows": 5, "cols": 5, "cam0": 0, "cam1": 1, "cam0_name": "", "cam1_name": "", "out": "../data/experimental", "prefix": "img",
@@ -145,6 +155,9 @@ def main():
     win = "Grid Capture"
     msg, msg_t = "", 0.0
     was_collecting = False
+    cams = {"l": cap0, "r": cap1}
+    recorder = None
+    runner = None
 
     out_sensor = out / "sensor_data"
     # Measurement mode: extra snapshots ("trials") of chosen positions, for repeatability and
@@ -194,7 +207,29 @@ def main():
     baseline = cam.load_baseline(center_csv)
     if baseline:
         print(f"Photodiode baseline from {center_csv.name}")
+
+    def meta():
+        """What overlays and recordings get to know about this session."""
+        return {"source": "live", "experiment": str(out), "config": cfg, "sensor_fields": esp.FIELDNAMES,
+                "baseline_i_pa": baseline, "baseline_source": str(center_csv) if baseline else None,
+                "cams": {k: {"label": c.label, "idx": c.idx, "name": c.name} for k, c in cams.items()}}
+
+    def live_sample(needs_frames, window):
+        now = time.monotonic()
+        frames, frame_t = {}, {}
+        if needs_frames:
+            for k, c in cams.items():
+                frames[k], frame_t[k] = c.latest(stamped=True)
+        rows = mcu.recent(now - window) if mcu else []
+        return ovl.Sample(t=now, frames=frames, frame_t=frame_t, readings=ovl.readings_columns(rows, esp.FIELDNAMES),
+                          baseline=baseline, meta=meta())
+
+    preview_scale = lambda w, h: (min(1.0, 1400 / w), min(1.0, 1200 / (2 * h)))  # noqa: E731
     try:
+        if overlay_specs:
+            m = meta()
+            runner = ovl.LiveRunner([ovl.load_overlay(spec, m) for spec in overlay_specs], overlay_mode, live_sample)
+            print(f"Overlays ({overlay_mode}): " + ", ".join(o.name for o in runner.overlays))
         while True:
             # Frames come from the reader threads, so a dead camera can't block this loop
             frame0, frame1 = cap0.latest(), cap1.latest()
@@ -203,11 +238,13 @@ def main():
                 frame0 = placeholder(cap0, frame1)
             if frame1 is None:
                 frame1 = placeholder(cap1, frame0)
-            if frame0.shape[0] != frame1.shape[0]:  # hconcat needs equal heights (e.g. IR cam at another resolution)
-                frame1 = cv2.resize(frame1, (round(frame1.shape[1] * frame0.shape[0] / frame1.shape[0]), frame0.shape[0]))
-            scaley = min(1.0, 1200 / (frame0.shape[0] + frame1.shape[0]))
-            scalex = min(1.0, 1400 / (frame0.shape[1] + frame1.shape[1]))
-            combined = cv2.resize(cv2.hconcat([frame0,frame1]), None, fx=scalex, fy=scaley)
+            view = ovl.compose(frame0, frame1, preview_scale)
+            combined = view.img
+            corner = []
+            if runner:  # drawn under the HUD
+                corner += runner.draw(view, time.monotonic())
+            if recorder:
+                corner.append((f"REC {recorder.elapsed:.0f}s  (r to stop)", (0, 0, 255)))
             collecting = bool(mcu and mcu.collecting)
             if was_collecting and not collecting:  # snapshot just finished
                 msg, msg_t = f"snapshot done ({mcu.last_rows} rows) - ready", time.time() + 2  # shown ~4s
@@ -226,6 +263,7 @@ def main():
             im = cam.draw(combined, done, pos, shown, banner, counts if measuring else None)
             if mcu:
                 cam.draw_photodiodes(im, mcu.latest, time.monotonic() - mcu.latest_t, baseline)
+            ovl.draw_corner_lines(im, corner)
             cv2.imshow(win, im)
             k = cv2.waitKeyEx(15)  # always reached, so q / X work even with a camera down
             if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1: # window closed with X
@@ -272,6 +310,16 @@ def main():
                 pos = list(cam.next_empty(done, pos) or pos)
             elif move:
                 pos = [min(max(pos[0] + move[0], 0), a.rows - 1), min(max(pos[1] + move[1], 0), a.cols - 1)]
+            elif ch == "r":
+                if recorder:
+                    recorder.stop()
+                    msg, msg_t = f"recording saved ({recorder.folder.name})", time.time()
+                    recorder = None
+                else:
+                    recorder = Recorder(out / "recordings" / datetime.now().strftime("%Y-%m-%d_%H-%M-%S"),
+                                        cams, mcu, meta(), a.fps)
+                    print(f"Recording to {recorder.folder}")
+                    msg, msg_t = "recording", time.time()
             elif (ch == "p" or ch == "o") and mcu:
                 mcu.send_cmd(ch)
             # elif ch == "c":
@@ -280,6 +328,10 @@ def main():
     except KeyboardInterrupt:
         print("Interrupted")
     finally:
+        if recorder:
+            recorder.stop()
+        if runner:
+            runner.close()
         cap0.release()
         cap1.release()
         if mcu:
