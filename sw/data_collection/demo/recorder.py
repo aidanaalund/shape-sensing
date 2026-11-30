@@ -1,12 +1,6 @@
 """
-    Continuous recording of both cameras and the MCU stream, for rendering footage later with
-    replay.py (where ML / CV overlays can be rerun as often as the pipeline changes).
-
-    <experiment>/recordings/<timestamp>/
-        cam_l.avi, cam_r.avi   every frame the cameras delivered (MJPG)
-        frames.csv             cam, idx, t      (idx = frame number in that camera's video)
-        sensor.csv             t, t_ms, vref_uv, ..., i7_pa   (every MCU reading)
-        meta.json              config, cameras, photodiode baseline, start time, counts
+    Records one demo take: both cameras, every MCU reading, and events (movement steps, sync
+    claps, baseline captures). File layout: see take.py.
 
     t is in seconds since the recording started, on one clock (time.monotonic()) for cameras and
     sensor alike. Frames are written from each camera's reader thread through a queue, so the
@@ -101,6 +95,9 @@ class Recorder:
         self._sensor = csv.writer(self._sensor_f)
         self._sensor.writerow(["t", *self._fields])
         self.sensor_rows = 0
+        self._events_f = open(self.folder / "events.csv", "w", newline="", encoding="utf8")  # noqa: SIM115
+        self._events = csv.writer(self._events_f)
+        self._events.writerow(["t", "kind", "label"])
         self._write_meta()
         self.writers = {k: _CamWriter(self, k, self.folder / f"cam_{k}.avi", fps) for k in cams}
         self._cbs = {}
@@ -123,6 +120,19 @@ class Recorder:
             self._sensor.writerow([f"{t - self.t0:.4f}", *(reading.get(f, "") for f in self._fields)])
             self.sensor_rows += 1
 
+    def mark(self, kind, label="", t=None):
+        """Log an event at time.monotonic() `t` (default: now)."""
+        t = (time.monotonic() if t is None else t) - self.t0
+        with self._lock:
+            self._events.writerow([f"{t:.4f}", kind, label])
+            self._events_f.flush()
+        return t
+
+    def set_baseline(self, values, source):
+        """Straight-fiber photodiode means captured during the take (saved in meta.json)."""
+        self.meta.update(baseline_i_pa=values, baseline_source=source)
+        self._write_meta()
+
     def _write_meta(self):
         (self.folder / "meta.json").write_text(json.dumps(self.meta, indent=1, default=str))
 
@@ -136,12 +146,13 @@ class Recorder:
         with self._lock:
             self._frames_f.close()
             self._sensor_f.close()
+            self._events_f.close()
         self.meta.update(duration_s=round(self.elapsed, 3),
                          frames={k: w.written for k, w in self.writers.items()},
                          dropped_frames={k: w.dropped for k, w in self.writers.items()},
                          sensor_rows=self.sensor_rows)
         self._write_meta()
         drops = sum(w.dropped for w in self.writers.values())
-        print(f"Recording saved to {self.folder} ({self.elapsed:.1f}s, "
+        print(f"Take saved to {self.folder} ({self.elapsed:.1f}s, "
               + ", ".join(f"{k}: {w.written} frames" for k, w in self.writers.items())
               + f", {self.sensor_rows} sensor rows" + (f", {drops} frames dropped" if drops else "") + ")")
