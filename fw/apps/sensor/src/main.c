@@ -213,7 +213,7 @@ static void handle_cmd(const struct cmd_msg *msg)
 	}
 }
 
-#define NEOPIXEL_BRIGHTNESS 0xFF // 0-255; full white draws ~60 mA. Used to be 0x40.
+#define NEOPIXEL_BRIGHTNESS 0x40 // 0-255; full white draws ~60 mA. Used to be 0xFF.
 
 static const struct device *const neopixel = DEVICE_DT_GET(DT_ALIAS(led_strip));
 

@@ -6,11 +6,20 @@
     sensor alike. Frames are written from each camera's reader thread through a queue, so the
     GUI loop's frame rate doesn't matter; if the disk can't keep up, frames are dropped (and
     counted in meta.json) rather than stalling the cameras.
+
+    Cameras often deliver fewer fps than requested (e.g. 15 instead of 30 with auto exposure in
+    dim light), so when a take stops, each cam_*.avi gets its measured frame rate written into its
+    header so it plays at 1x. frames.csv still has every frame's exact time.
+
+    To fix takes recorded before that (run from sw/data_collection):
+      python demo/recorder.py ../data/demo/<take> [...]
 """
 
 import csv
 import json
 import queue
+import struct
+import sys
 import threading
 import time
 from datetime import datetime
@@ -19,6 +28,40 @@ from pathlib import Path
 import cv2
 
 QUEUE_FRAMES = 30  # per camera; a 1080p BGR frame is ~6 MB
+FPS_SCALE = 1000  # AVI frame rate is rate / scale: keeps 3 decimals of the measured fps
+
+
+def set_avi_fps(path, fps):
+    """Rewrite the frame rate in an AVI's headers (main avih + video strh) in place; no re-encoding."""
+    with open(path, "r+b") as f:
+        head = f.read(64 * 1024)  # hdrl is at the start, before movi
+
+        def chunks(off, end):
+            while off + 8 <= end:
+                cid, size = head[off:off + 4], struct.unpack_from("<I", head, off + 4)[0]
+                yield cid, off, size
+                if cid in (b"RIFF", b"LIST"):
+                    if head[off + 8:off + 12] == b"movi":
+                        return
+                    yield from chunks(off + 12, min(off + 8 + size, len(head)))
+                off += 8 + size + (size & 1)
+
+        found = False
+        for cid, off, _ in chunks(0, len(head)):
+            if cid == b"avih":  # dwMicroSecPerFrame
+                f.seek(off + 8)
+                f.write(struct.pack("<I", round(1e6 / fps)))
+            elif cid == b"strh" and head[off + 8:off + 12] == b"vids":  # dwScale, dwRate
+                f.seek(off + 8 + 20)
+                f.write(struct.pack("<II", FPS_SCALE, round(fps * FPS_SCALE)))
+                found = True
+        if not found:
+            raise ValueError(f"{path}: no video stream header found")
+
+
+def measured_fps(n, t_first, t_last):
+    """Mean frame rate of `n` frames from t_first to t_last [s], or None with fewer than 2 frames."""
+    return (n - 1) / (t_last - t_first) if n > 1 and t_last > t_first else None
 
 
 class _CamWriter:
@@ -69,12 +112,21 @@ class _CamWriter:
                 continue
             self.rec._frame_row(self.cam, self.written, t)
             self.written += 1
+            self.t_first = t if self.written == 1 else self.t_first
+            self.t_last = t
 
     def close(self):
         self.q.put(None)  # after the frames still queued
         self.thread.join()
+        self.real_fps = None
         if self.writer is not None:
             self.writer.release()
+            self.real_fps = measured_fps(self.written, self.t_first, self.t_last)
+            if self.real_fps:
+                try:
+                    set_avi_fps(self.path, self.real_fps)
+                except (OSError, ValueError) as e:
+                    print(f"recording {self.cam}: couldn't set the measured frame rate: {e}")
 
 
 class Recorder:
@@ -150,9 +202,32 @@ class Recorder:
         self.meta.update(duration_s=round(self.elapsed, 3),
                          frames={k: w.written for k, w in self.writers.items()},
                          dropped_frames={k: w.dropped for k, w in self.writers.items()},
+                         measured_fps={k: w.real_fps and round(w.real_fps, 3) for k, w in self.writers.items()},
                          sensor_rows=self.sensor_rows)
         self._write_meta()
         drops = sum(w.dropped for w in self.writers.values())
         print(f"Take saved to {self.folder} ({self.elapsed:.1f}s, "
-              + ", ".join(f"{k}: {w.written} frames" for k, w in self.writers.items())
+              + ", ".join(f"{k}: {w.written} frames" + (f" at {w.real_fps:.1f} fps" if w.real_fps else "")
+                          for k, w in self.writers.items())
               + f", {self.sensor_rows} sensor rows" + (f", {drops} frames dropped" if drops else "") + ")")
+
+
+def fix_take(folder):
+    """Write each camera's measured frame rate (from frames.csv) into its cam_*.avi."""
+    folder = Path(folder)
+    with open(folder / "frames.csv", newline="", encoding="utf8") as f:
+        rows = list(csv.DictReader(f))
+    for cam in sorted({r["cam"] for r in rows}):
+        path = folder / f"cam_{cam}.avi"
+        times = sorted(float(r["t"]) for r in rows if r["cam"] == cam)
+        fps = measured_fps(len(times), times[0], times[-1])
+        if fps and path.exists():
+            set_avi_fps(path, fps)
+            print(f"{path}: {fps:.3f} fps")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    for take in sys.argv[1:]:
+        fix_take(take)

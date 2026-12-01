@@ -1,0 +1,78 @@
+{
+ "config": {
+  "cam0": 6,
+  "cam1": 4,
+  "cam0_name": "Innomaker-U20CAM-1080p-S1: Inno",
+  "cam1_name": "Innomaker-U20CAM-1080p-S1: Inno",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "fourcc": "MJPG",
+  "mcu": "/dev/ttyACM0",
+  "out": "../data/demo",
+  "steps": "+x,-x,+y,-y,circle"
+ },
+ "steps": [
+  "+x",
+  "-x",
+  "+y",
+  "-y",
+  "circle"
+ ],
+ "sensor_fields": [
+  "t_ms",
+  "vref_uv",
+  "vo1_uv",
+  "vo2_uv",
+  "vo3_uv",
+  "vo4_uv",
+  "vo5_uv",
+  "vo6_uv",
+  "vo7_uv",
+  "i1_pa",
+  "i2_pa",
+  "i3_pa",
+  "i4_pa",
+  "i5_pa",
+  "i6_pa",
+  "i7_pa"
+ ],
+ "baseline_i_pa": [
+  345850.3333333333,
+  126638.5,
+  79621.41666666667,
+  132696.41666666666,
+  107658.58333333333,
+  461933.0,
+  167256.33333333334
+ ],
+ "baseline_source": "captured 2026-11-30T20:05:05 (12 readings)",
+ "cams": {
+  "l": {
+   "label": "left cam",
+   "idx": 6,
+   "name": "Innomaker-U20CAM-1080p-S1: Inno"
+  },
+  "r": {
+   "label": "right cam",
+   "idx": 4,
+   "name": "Innomaker-U20CAM-1080p-S1: Inno"
+  }
+ },
+ "started": "2026-11-30T20:05:13.130",
+ "fps": 30,
+ "duration_s": 18.661,
+ "frames": {
+  "l": 275,
+  "r": 276
+ },
+ "dropped_frames": {
+  "l": 0,
+  "r": 0
+ },
+ "measured_fps": {
+  "l": 14.751,
+  "r": 14.751
+ },
+ "sensor_rows": 74
+}
