@@ -46,7 +46,10 @@ HEX_TRUTH, HEX_PRED = "#338ced", "#e76624"
 class Plot3D:
     """ML reconstruction vs CV ground truth as a 3D line plot, rendered with matplotlib off screen."""
 
-    def __init__(self, w, h, shapes, spin=0.0, hold=HOLD, center="origin"):
+    def __init__(self, w, h, shapes, spin=0.0, hold=HOLD, center="origin", limits=None, units=None, legend=None):
+        """`shapes` from take.load_shapes (render(t) picks the shape at each time), or None to draw shapes
+        directly with draw(). `limits`: (center xyz, half-width) of the view instead of fitting `shapes`;
+        `legend`: {"truth": name, "pred": name} to rename the lines."""
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
@@ -55,7 +58,7 @@ class Plot3D:
         self.fig = plt.figure(figsize=(w / 100, h / 100), dpi=100, facecolor=HEX_SURFACE)
         ax = self.ax = self.fig.add_subplot(projection="3d", facecolor=HEX_SURFACE)
         self.fig.subplots_adjust(0, 0, 1, 1)
-        units = shapes["units"] if shapes else ""
+        units = self.units = units if units is not None else shapes["units"] if shapes else ""
         for axis, name in zip((ax.xaxis, ax.yaxis, ax.zaxis), "xyz"):
             axis.set_pane_color((0, 0, 0, 0))
             axis.line.set_color(HEX_GRID)
@@ -67,27 +70,31 @@ class Plot3D:
                for xyz in [shapes[key][1]]]
         pts = np.concatenate(pts) if pts else np.zeros((0, 3))
         pts = pts[np.isfinite(pts).all(1)]
-        if len(pts):  # same scale on every axis, fixed for the whole video
+        if limits is not None:
+            c, r = np.asarray(limits[0], float), float(limits[1])
+        elif len(pts):  # same scale on every axis, fixed for the whole video
             lo, hi = pts.min(0), pts.max(0)
             if center == "origin":  # x, y centred on 0 (straight below the clamp), z on the shapes
                 c = np.array([0.0, 0.0, (lo[2] + hi[2]) / 2])
                 r = max(np.abs(pts[:, :2]).max(), (hi[2] - lo[2]) / 2, 1e-9) * 1.1
             else:  # centred on the shapes' bounding box
                 c, r = (lo + hi) / 2, max((hi - lo).max() / 2, 1e-9) * 1.1
+        if limits is not None or len(pts):
             ax.set_xlim(c[0] - r, c[0] + r)
             ax.set_ylim(c[1] - r, c[1] + r)
             ax.set_zlim(c[2] - r, c[2] + r)
         ax.set_box_aspect((1, 1, 1), zoom=1.0)
         self.lines = {}
         # ground truth as a wider band under the prediction, so both stay visible where they agree
-        for key, color, name, lw in (("truth", HEX_TRUTH, "CV ground truth", 5), ("pred", HEX_PRED, "ML reconstruction", 2)):
-            line, = ax.plot([], [], [], color=color, lw=lw, label=name, solid_capstyle="round")
+        names = {"truth": "CV ground truth", "pred": "ML reconstruction", **(legend or {})}
+        for key, color, lw in (("truth", HEX_TRUTH, 5), ("pred", HEX_PRED, 2)):
+            line, = ax.plot([], [], [], color=color, lw=lw, label=names[key], solid_capstyle="round")
             tip, = ax.plot([], [], [], "o", color=color, ms=9, mec=HEX_SURFACE, mew=2)
             self.lines[key] = (line, tip)
-        self.fig.legend(loc="upper right", bbox_to_anchor=(0.98, 0.97), frameon=False, labelcolor=HEX_TEXT,
+        self.legend = self.fig.legend(loc="upper right", bbox_to_anchor=(0.98, 0.97), frameon=False, labelcolor=HEX_TEXT,
                         fontsize=11, handlelength=1.5)
         self.info = self.fig.text(0.03, 0.04, "", color=HEX_TEXT, fontsize=11)
-        if not shapes:
+        if not shapes and limits is None:
             self.fig.text(0.5, 0.5, "No ML / CV shapes yet (shapes.npz)", color=HEX_DIM, fontsize=13,
                           ha="center", va="center")
         self._key, self._img = None, None
@@ -105,26 +112,23 @@ class Plot3D:
         key = (idx["truth"], idx["pred"], round(azim, 1))
         if key == self._key:
             return self._img
-        self.ax.view_init(elev=20, azim=azim)
-        tips = {}
-        for k, (line, tip) in self.lines.items():
-            if idx[k] is None:
-                line.set_data_3d([], [], [])
-                tip.set_data_3d([], [], [])
-                continue
-            xyz = self.shapes[k][1][idx[k]]
-            xyz = xyz[np.isfinite(xyz).all(1)]
-            line.set_data_3d(*xyz.T)
-            tip.set_data_3d(*xyz[-1:].T) if len(xyz) else tip.set_data_3d([], [], [])
-            if len(xyz):
-                tips[k] = xyz[-1]
-        units = self.shapes["units"] if self.shapes else ""
-        self.info.set_text(f"tip error {np.linalg.norm(tips['truth'] - tips['pred']):.1f} {units}"
-                           if len(tips) == 2 else "")
-        self.fig.canvas.draw()
-        rgba = np.asarray(self.fig.canvas.buffer_rgba())
-        self._key, self._img = key, cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGR)
+        xyz = {k: None if idx[k] is None else self.shapes[k][1][idx[k]] for k in self.lines}
+        tips = {k: v[np.isfinite(v).all(1)][-1] for k, v in xyz.items() if v is not None and np.isfinite(v).any()}
+        info = f"tip error {np.linalg.norm(tips['truth'] - tips['pred']):.1f} {self.units}" if len(tips) == 2 else ""
+        self._key, self._img = key, self.draw(xyz, azim, info)
         return self._img
+
+    def draw(self, xyz, azim=-60.0, info=""):
+        """BGR image of the shapes {"truth": (n, 3) or None, "pred": ...} (NaN points skipped)."""
+        self.ax.view_init(elev=20, azim=azim)
+        for k, (line, tip) in self.lines.items():
+            pts = xyz.get(k)
+            pts = np.zeros((0, 3)) if pts is None else pts[np.isfinite(pts).all(1)]
+            line.set_data_3d(*pts.T)
+            tip.set_data_3d(*pts[-1:].T)
+        self.info.set_text(info)
+        self.fig.canvas.draw()
+        return cv2.cvtColor(np.asarray(self.fig.canvas.buffer_rgba()), cv2.COLOR_RGBA2BGR)
 
 
 def open_writer(path, fps, size):

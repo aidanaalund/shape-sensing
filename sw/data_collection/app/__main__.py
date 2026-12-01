@@ -94,7 +94,7 @@ def main():
     elif a.cam0 is None:
         cams = cam.list_cams()
         cfg["cam0"], cfg["cam0_name"] = cam.pick_cam(cams, cfg["cam0"], cfg["cam0_name"])
-        cfg["cam1"], cfg["cam1_name"] = cam.pick_cam(cams, cfg["cam1"], cfg["cam1_name"])
+        cfg["cam1"], cfg["cam1_name"] = cam.pick_cam(cams, cfg["cam1"], cfg["cam1_name"], exclude={cfg["cam0"]})
 
     if resume:
         out = Path(resume)

@@ -4,8 +4,11 @@ cv2_enumerate_cameras==1.4.0
 cycler==0.12.1
 darkdetect==0.8.0
 fonttools==4.69.1
+ImageIO==2.38.2
 kiwisolver==1.5.1
+lazy-loader==0.6
 matplotlib==3.11.2
+networkx==3.7
 numpy==2.5.4
 opencv-python==5.0.0.93
 packaging==26.3
@@ -13,4 +16,7 @@ pillow==13.0.0
 pyparsing==3.3.3
 pyserial==3.5
 python-dateutil==4.0.0
+scikit-image==0.26.0
+scipy==1.18.1
+tifffile==2026.11.26
 tzdata==2026.6

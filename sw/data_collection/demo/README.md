@@ -111,3 +111,64 @@ Output in `<take>/render/`:
 
 Without `shapes.npz`, the 3D panel says that no shapes exist yet. Without a phone video, the 3D panel takes the
 whole bottom row. The renderer drops audio; use the original phone file in an editor if you need it.
+
+## Live demo: `demo/live.py`
+
+Shows the ML reconstruction in real time: a 3D plot, with the predicted fiber also drawn onto both camera images.
+The CV ground truth can run live next to it.
+
+```
++-------------------------------+-----------------+
+|  3D: ML reconstruction        |  Camera L       |
+|  (+ CV ground truth)          |  + shapes drawn |
+|  photodiodes vs baseline      +-----------------+
+|                               |  Camera R       |
++-------------------------------+-----------------+
+```
+
+```
+python demo/live.py                                        # last used cameras / port, like record.py
+python demo/live.py --cv                                   # CV ground truth on from the start
+python demo/live.py --replay ../data/demo/<take> --cv      # play a recorded take instead (rehearsal, no rig)
+```
+
+It needs `final_pipeline_out/demo_calibration/` from the notebooks: run `bspline_export.ipynb` up to *Calibration
+for the demo*, then `demo.ipynb` once to train and save the CNN.
+
+1. Hold the fiber straight and press `b`. The ML needs this baseline, as in `record.py` (or use `--baseline <csv>`).
+2. From then on, every MCU reading gives an ML shape (orange).
+3. Press `c` to turn the CV ground truth (blue) on or off. When it's turned on, the app first matches the cameras to
+   the calibration (about 5 s; the fiber should hang straight). It works out which camera is which and corrects
+   small camera movements, as `demo.ipynb` does for a take. Press `a` to match the cameras again.
+
+Other keys: `v` turns the shapes on the camera images on or off, `f` toggles full screen, `r` / `n` / `k` record a
+take as in `record.py`, and `q` quits.
+
+**Performance.** Tested on the recorded take with `--replay`:
+
+- ML: The CNN runs in numpy (the same results as the notebook's torch model, to 0.0001 mm). Each reading takes
+  about 0.3 ms, so the ML never falls behind the MCU (4 readings/s). It doesn't need torch.
+- CV: Segmentation takes about 0.4 s per camera frame. It runs in worker processes on the newest frames, so it never
+  slows the ML or the display. Each frame pair is split into its left and right views, which are segmented at the
+  same time.
+  - The default `--cv-workers 2` gives about 2 shapes/s, shown 0.5 s after the frames were taken.
+  - `--cv-workers 4` gives about 4 shapes/s with the same delay, if the computer has the cores.
+- Display: about 45 fps with CV on. `--spin` redraws the 3D view 8 times/s, which brings the display down to
+  about 18 fps.
+
+The 3D panel shows the newest ML and the newest CV shape. The CV shape is about 0.5 s older, so during fast movement
+the two differ by more than the ML error. To avoid counting that lag, the *tip error* compares the CV shape with the
+ML from the same moment.
+
+**Dependencies.** The ML needs only `requirements.txt`. The CV also needs `pip install scipy scikit-image`.
+Without them, `c` says so and the ML keeps running.
+
+**Takes recorded here.** A take recorded with `r` is the same as one from `record.py`. It also gets
+`shapes_live.npz`, the shapes as they were shown live, timed by when they appeared. To render it:
+
+```
+python demo/render.py ../data/demo/<take> --shapes ../data/demo/<take>/shapes_live.npz
+```
+
+The ML/CV code lives in `demo/models.py` and `demo/fiber_cv.py`, copied from `demo.ipynb`. If the notebook's model
+or CV changes, update these too.
