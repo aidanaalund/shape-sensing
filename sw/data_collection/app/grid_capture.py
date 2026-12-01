@@ -79,13 +79,16 @@ def list_ports():
         return []
 
 
-def pick_cam(cams, idx, last_name=""):
+def pick_cam(cams, idx, last_name="", exclude=()):
     """Last used camera if it's still connected (matched by name), else the highest index,
-    since a built-in laptop camera usually enumerates first."""
-    for i, name in cams:
-        if last_name and name == last_name:
-            return i, name
-    return cams[-1] if cams else (idx, last_name)
+    since a built-in laptop camera usually enumerates first. Indices in `exclude` (the other
+    camera's) are skipped, so two cameras of the same model get different devices; among
+    cameras with the same name, the last used index wins."""
+    free = [(i, n) for i, n in cams if i not in exclude]
+    same = [(i, n) for i, n in free if last_name and n == last_name]
+    if same:
+        return min(same, key=lambda c: c[0] != idx)
+    return (free or cams)[-1] if cams else (idx, last_name)
 
 
 CONFIG_NAME = "config.json"  # written into every experiment folder

@@ -18,81 +18,31 @@
 """
 
 import argparse
-import json
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
-import serial.serialutil
 
-from common import FONT, cam, esp, fit, label, message
+from common import FONT, add_device_args, cam, esp, fit, label, message, open_devices
 from recorder import Recorder
 
-SETTINGS_FILE = Path.cwd() / ".demo.json"
 BASELINE_S = 3.0
 PREVIEW_W = 1400
-DEFAULTS = {"cam0": 0, "cam1": 1, "cam0_name": "", "cam1_name": "", "width": 1920, "height": 1080, "fps": 30,
-            "fourcc": "MJPG", "mcu": "COM3" if sys.platform == "win32" else "/dev/ttyACM0",
-            "out": "../data/demo", "steps": "+x,-x,+y,-y,circle"}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--device", dest="mcu", help="MCU serial port (default: last used)")
-    ap.add_argument("--cam0", type=int, help="OpenCV index of the left camera (default: last used)")
-    ap.add_argument("--cam1", type=int, help="OpenCV index of the right camera (default: last used)")
-    ap.add_argument("--width", type=int, help="Camera width [px] (default: 1920)")
-    ap.add_argument("--height", type=int, help="Camera height [px] (default: 1080)")
-    ap.add_argument("--fps", type=int, help="Camera FPS (default: 30)")
-    ap.add_argument("--fourcc", help="Camera format (default: MJPG)")
-    ap.add_argument("--out", help="Folder for takes (default: ../data/demo)")
-    ap.add_argument("--steps", help="Comma-separated movement steps (default: +x,-x,+y,-y,circle)")
-    ap.add_argument("--baseline", metavar="CSV",
-                    help="Use the mean of a straight-fiber sensor csv as baseline (e.g. a grid experiment's center)")
-    ap.add_argument("--list", action="store_true", help="List cameras and serial ports, then exit")
+    add_device_args(ap)
     a = ap.parse_args()
 
-    cams_found = cam.list_cams(probe=True)
-    if a.list:
-        print("Cameras:", *[f"  {i}: {n}" for i, n in cams_found] or ["  none"], sep="\n")
-        print("Serial ports:", *[f"  {d}: {n}" for d, n in cam.list_ports()] or ["  none"], sep="\n")
+    opened = open_devices(a)
+    if opened is None:  # --list
         return
-
-    # defaults < last used < command line
-    cfg = dict(DEFAULTS)
-    try:
-        cfg.update(json.loads(SETTINGS_FILE.read_text()))
-    except (OSError, ValueError):
-        pass
-    cfg.update({k: v for k, v in vars(a).items() if v is not None and k in cfg})
-    names = dict(cams_found)
-    for k in ("cam0", "cam1"):
-        if getattr(a, k) is not None:  # given explicitly: use that index, whatever was there before
-            cfg[k + "_name"] = names.get(cfg[k], "")
-        else:  # last used camera if it's still connected (by name)
-            cfg[k], cfg[k + "_name"] = cam.pick_cam(cams_found, cfg[k], cfg[k + "_name"])
-    SETTINGS_FILE.write_text(json.dumps(cfg, indent=1))
+    cfg, cams, mcu = opened
     steps = [s.strip() for s in cfg["steps"].split(",") if s.strip()]
     out_root = Path(cfg["out"])
-
-    mcu = None
-    try:
-        mcu = esp.Mcu(cfg["mcu"])
-        print(f"Connected to {cfg['mcu']}")
-    except serial.serialutil.SerialException:
-        print(f"ERROR: couldn't open {cfg['mcu']}; continuing without sensor data (see --list)")
-
-    mode = (cfg["width"], cfg["height"], cfg["fps"], cfg["fourcc"])
-    cap0 = cam.Camera(cfg["cam0"], cfg["cam0_name"], *mode, label="left cam")
-    if cfg["cam1"] == cfg["cam0"]:
-        print("Both cameras use the same device: mirroring it for the right camera")
-        cap1 = cam.MirrorCamera(cap0, label="right cam")
-    else:
-        cap1 = cam.Camera(cfg["cam1"], cfg["cam1_name"], *mode, label="right cam")
-    cams = {"l": cap0, "r": cap1}
 
     baseline, baseline_src = None, None
     if a.baseline:
@@ -207,8 +157,8 @@ def main():
     finally:
         if recorder:
             recorder.stop()
-        cap0.release()
-        cap1.release()
+        for c in cams.values():
+            c.release()
         if mcu:
             mcu.close()
         cv2.destroyAllWindows()
