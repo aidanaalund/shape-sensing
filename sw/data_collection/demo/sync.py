@@ -21,7 +21,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from common import TEXT, TEXT_DIM, fit, label, message
 from take import Take, Video
 
