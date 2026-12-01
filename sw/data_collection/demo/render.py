@@ -46,7 +46,7 @@ HEX_TRUTH, HEX_PRED = "#338ced", "#e76624"
 class Plot3D:
     """ML reconstruction vs CV ground truth as a 3D line plot, rendered with matplotlib off screen."""
 
-    def __init__(self, w, h, shapes, spin=0.0, hold=HOLD):
+    def __init__(self, w, h, shapes, spin=0.0, hold=HOLD, center="origin"):
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
@@ -69,7 +69,11 @@ class Plot3D:
         pts = pts[np.isfinite(pts).all(1)]
         if len(pts):  # same scale on every axis, fixed for the whole video
             lo, hi = pts.min(0), pts.max(0)
-            c, r = (lo + hi) / 2, max((hi - lo).max() / 2, 1e-9) * 1.1
+            if center == "origin":  # x, y centred on 0 (straight below the clamp), z on the shapes
+                c = np.array([0.0, 0.0, (lo[2] + hi[2]) / 2])
+                r = max(np.abs(pts[:, :2]).max(), (hi[2] - lo[2]) / 2, 1e-9) * 1.1
+            else:  # centred on the shapes' bounding box
+                c, r = (lo + hi) / 2, max((hi - lo).max() / 2, 1e-9) * 1.1
             ax.set_xlim(c[0] - r, c[0] + r)
             ax.set_ylim(c[1] - r, c[1] + r)
             ax.set_zlim(c[2] - r, c[2] + r)
@@ -168,6 +172,9 @@ def main():
     ap.add_argument("--hold", type=float, default=HOLD,
                     help=f"Show each shape for up to this many s, until the next one (default: {HOLD:g}; "
                          "raise it if ML outputs are further apart)")
+    ap.add_argument("--center", choices=("origin", "data"), default="origin",
+                    help="3D view: 'origin' puts x, y = 0 (straight below the clamp) in the middle (default); "
+                         "'data' centres on the shapes")
     ap.add_argument("--no-clips", dest="clips", action="store_false", help="Only demo.mp4")
     ap.add_argument("--no-composite", dest="composite", action="store_false", help="Only the clips")
     ap.add_argument("--no-captions", dest="captions", action="store_false", help="No movement step caption")
@@ -194,7 +201,7 @@ def main():
     clips.mkdir(parents=True, exist_ok=True)
 
     phone = PhoneTrack(phone_path, offset) if phone_path else None
-    plot = Plot3D(CW if phone else W, CH, shapes, a.spin, a.hold)
+    plot = Plot3D(CW if phone else W, CH, shapes, a.spin, a.hold, a.center)
     tracks = {k: tk.track(k) for k in ("l", "r")}
     has_sensor = len(tk.sensor.get("t", ())) > 0
     baseline = tk.baseline
