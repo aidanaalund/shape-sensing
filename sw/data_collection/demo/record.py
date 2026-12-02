@@ -23,7 +23,6 @@ from datetime import datetime
 from pathlib import Path
 
 import cv2
-import numpy as np
 
 from common import FONT, add_device_args, cam, esp, fit, label, message, open_devices
 from recorder import Recorder
@@ -54,8 +53,9 @@ def main():
     win = "Demo recorder"
 
     def meta():
-        return {"config": cfg, "steps": steps, "sensor_fields": esp.FIELDNAMES, "baseline_i_pa": baseline,
-                "baseline_source": baseline_src,
+        return {"config": cfg, "steps": steps, "sensor_fields": [*esp.FIELDNAMES, "led", "led_ms"],
+                "baseline_i_pa": baseline,
+                "baseline_source": baseline_src, "led": (mcu.latest or {}).get("led") if mcu else None,
                 "cams": {k: {"label": c.label, "idx": c.idx, "name": c.name} for k, c in cams.items()}}
 
     def say(text):
@@ -74,13 +74,13 @@ def main():
                 panels.append(fit(f, half, ph) if f is not None else message(half, ph, f"{c.label}: no frame"))
             img = cv2.hconcat(panels)
             if mcu:
-                cam.draw_photodiodes(img, mcu.latest, now - mcu.latest_t, baseline)
+                cam.draw_photodiodes(img, mcu.latest, now - mcu.latest_t, baseline, warn=mcu.health())
 
             # finish a baseline capture
             if capturing is not None and now - capturing >= BASELINE_S:
                 rows = mcu.recent(capturing)
                 if len(rows) >= 2:
-                    baseline = np.mean([[r[f] for f in cam.PD_FIELDS] for _, r in rows], axis=0).tolist()
+                    baseline = cam.baseline_of([r for _, r in rows])
                     baseline_src = f"captured {datetime.now().isoformat(timespec='seconds')} ({len(rows)} readings)"
                     if recorder:
                         recorder.mark("baseline_end", t=now)

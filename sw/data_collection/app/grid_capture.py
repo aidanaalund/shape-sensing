@@ -34,6 +34,11 @@ import numpy as np
 from cv2_enumerate_cameras import enumerate_cameras
 from serial.tools.list_ports import comports
 
+try:
+    from .mcu import is_corrupt  # python -m app
+except ImportError:
+    from mcu import is_corrupt  # python app/, and the demo tools
+
 FONT_SIZE = 24
 
 # Capture backend per platform
@@ -493,24 +498,36 @@ def draw(frame, done, pos, msg, banner="", counts=None):
 PD_FIELDS = [f"i{k + 1}_pa" for k in range(7)]
 
 
+PD_TOP = 2  # ring photodiode drawn at 12 o'clock: the most north-facing one (i3_pa), so the inset is north-up
+
+
 def pd_layout(cx, cy, ring):
-    """Screen positions of photodiodes 0-6: 0 in the middle, 1 at 12 o'clock, the rest every 60 deg clockwise."""
+    """Screen positions of photodiodes 0-6: 0 in the middle, PD_TOP at 12 o'clock, the ring in order 1-6 every
+    60 deg clockwise from there (so with PD_TOP = 2: 3 at 2 o'clock, ..., 1 at 10 o'clock)."""
     pts = [(cx, cy)]
     for k in range(1, 7):
-        a = np.deg2rad((k - 1) * 60)  # clockwise from 12 o'clock
+        a = np.deg2rad((k - PD_TOP) % 6 * 60)  # clockwise from 12 o'clock
         pts.append((round(cx + ring * np.sin(a)), round(cy - ring * np.cos(a))))
     return pts
 
 
 def load_baseline(path):
-    """Mean current (pA) of each photodiode over a recorded sensor csv, or None if it's missing or empty."""
+    """Median current (pA) of each photodiode over a recorded sensor csv, or None if it's missing or empty.
+    Corrupted readings (mcu.is_corrupt) are skipped, and the median keeps one that slips through from
+    throwing the whole baseline off (a single bad sample used to make the inset show +60 % on a straight fiber)."""
     try:
         with open(path, newline="", encoding="utf8") as f:
             rows = [[float(r[k]) for k in PD_FIELDS] for r in csv.DictReader(f)
-                    if all((r.get(k) or "").strip().lstrip("-").isdigit() for k in PD_FIELDS)]
+                    if all((r.get(k) or "").strip().lstrip("-").isdigit() for k in PD_FIELDS) and not is_corrupt(r)]
     except OSError:
         return None
-    return np.mean(rows, axis=0).tolist() if rows else None
+    return np.median(rows, axis=0).tolist() if rows else None
+
+
+def baseline_of(readings):
+    """Median current (pA) of each photodiode over live readings [{field: value}], or None."""
+    rows = [[r[k] for k in PD_FIELDS] for r in readings if not is_corrupt(r)]
+    return np.median(rows, axis=0).tolist() if rows else None
 
 
 def diverging(x):
@@ -520,15 +537,16 @@ def diverging(x):
     return tuple(int(c) for c in grey + abs(x) * (end - grey))
 
 
-DELTA_FLOOR = 5.0  # % - colour scale never goes below this, so noise on a straight fiber stays grey
+DELTA_FLOOR = 2.0  # % - colour scale never goes below this, so noise on a straight fiber stays grey
 
 
-def draw_photodiodes(v, reading, age, baseline=None, x0=10, y0=40):
+def draw_photodiodes(v, reading, age, baseline=None, x0=10, y0=40, warn=""):
     """Inset showing the latest photodiode currents in their physical layout.
     Without a `baseline`, brightness is relative to the brightest diode in the same reading.
     With one (mean currents of the center recording), each diode is coloured by its % change from it:
     red = brighter, blue = dimmer, scaled to the largest change (at least DELTA_FLOOR %).
-    `age` is seconds since the reading arrived, so a stalled stream is obvious."""
+    `age` is seconds since the reading arrived, so a stalled stream is obvious. `warn` (e.g. Mcu.health()) is
+    shown in red under the panel."""
     w, h, ring, rad = 230, 250, 72, 30
     sub = v[y0:y0 + h, x0:x0 + w]
     sub[:] = (sub * 0.35).astype(np.uint8)  # dim the camera behind the panel
@@ -563,4 +581,10 @@ def draw_photodiodes(v, reading, age, baseline=None, x0=10, y0=40):
         for (txt, fs), dy in zip(lines, (-11, 5, 19) if d is not None else (-9, 12)):
             (tw, _), _ = cv2.getTextSize(txt, font, fs, 1)
             cv2.putText(v, txt, (px - tw // 2, py + dy), font, fs, ink, 1, cv2.LINE_AA)
+    if warn:
+        (tw, th), _ = cv2.getTextSize(warn, font, 0.45, 1)
+        y1 = min(v.shape[0], y0 + h + th + 12)
+        strip = v[y0 + h:y1, x0:x0 + tw + 16]
+        strip[:] = (strip * 0.25).astype(np.uint8)
+        cv2.putText(v, warn, (x0 + 8, y0 + h + th + 5), font, 0.45, (60, 60, 255), 1, cv2.LINE_AA)
     return v

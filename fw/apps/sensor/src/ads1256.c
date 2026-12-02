@@ -171,6 +171,23 @@ int ads1256_init(const struct ads1256 *adc, enum ads1256_drate drate)
 	return wait_drdy_fresh(adc);
 }
 
+int ads1256_check(const struct ads1256 *adc, enum ads1256_drate drate, uint8_t regs[4])
+{
+	int err = read_regs(adc, REG_STATUS, regs, 4);
+
+	if (err < 0) {
+		return err;
+	}
+	/* STATUS: ID[7:4] ORDER ACAL BUFEN DRDY; DRDY changes on its own, ID must be non-trivial */
+	uint8_t id = regs[0] >> 4;
+
+	if (id == 0x0 || id == 0xF || (regs[0] & 0x0E) != (adc->buffer ? STATUS_BUFEN : 0) ||
+	    regs[2] != adc->pga || regs[3] != drate) {
+		return 1;
+	}
+	return 0;
+}
+
 int ads1256_read_raw(const struct ads1256 *adc, uint8_t ain, int32_t *raw)
 {
 	if (ain > 7) {
@@ -224,4 +241,11 @@ int32_t ads1256_raw_to_uv(const struct ads1256 *adc, int32_t raw)
 	int64_t fs_uv = 2LL * adc->vref_mv * 1000 / (1 << adc->pga);
 
 	return (int32_t)(((int64_t)raw * fs_uv) / 0x7FFFFF);
+}
+
+int64_t ads1256_raw_to_nv(const struct ads1256 *adc, int32_t raw)
+{
+	int64_t fs_nv = 2LL * adc->vref_mv * 1000000 / (1 << adc->pga);
+
+	return ((int64_t)raw * fs_nv) / 0x7FFFFF;
 }

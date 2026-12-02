@@ -7,6 +7,11 @@
     demo.ipynb trains and saves bundle_cnn_bspline_mm.pt). Only numpy: the CNN is small (~8k
     parameters), so it runs in numpy in well under a millisecond, and its .pt file is read without
     torch. That keeps the rig's environment light; the results match the notebook's torch model.
+
+    The training data's light is the firmware's LED_TRAIN setting (colour A0/20/20, reported as
+    1064: what the old firmware's "white 0x40" boot frame really showed, led_colour_test.py).
+    Readings at LED_FULL (the same colour x1.6: less noise) are converted to it with the dark
+    currents from led_calibration.py, if present (to_train_level; led_correction.ipynb).
 """
 
 import json
@@ -20,7 +25,21 @@ import numpy as np
 
 CAL_DIR = (Path(__file__).resolve().parents[2] / "data_processing" / "notebooks" / "final_pipeline_out"
            / "demo_calibration")
-MODEL_NAME = "bundle_cnn_bspline_mm.pt"
+MODEL_NAME = "bundle_cnn_bspline_mm.pt"   # trained on the grid (demo.ipynb)
+TAKES_MODEL_NAME = "bundle_cnn_takes.pt"  # trained on recorded takes (takes_training.ipynb): used when it exists
+LED_FILE = "led_correction.json"  # written by led_calibration.py
+LED_TRAIN = 1064  # LED setting of the ML training data's light (firmware LED_TRAIN: colour A0/20/20)
+LED_FULL = 1255   # the same colour as bright as it goes (firmware LED_FULL: FF/33/33)
+LED_GAIN = {LED_FULL: 255 / 160}  # light relative to LED_TRAIN, for settings without a calibration
+
+
+def nominal_gain(level, train):
+    """Light at LED setting `level` relative to `train` when both are the same colour (PWM duty), else None."""
+    if 0 < level <= 0xFF and 0 < train <= 0xFF:
+        return level / train                     # white levels
+    if train == LED_TRAIN and level in LED_GAIN:
+        return LED_GAIN[level]
+    return None
 N_PTS = 50  # points per shape, equally spaced in u, clamp -> tip (as in demo.ipynb)
 
 
@@ -29,6 +48,79 @@ def load_calibration(cal_dir=CAL_DIR):
     if not path.exists():
         raise FileNotFoundError(f"{path} not found: run bspline_export.ipynb up to 'Calibration for the demo'")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+# ----------------------------------------------------------------------------- LED brightness
+def load_led_correction(cal_dir=CAL_DIR):
+    """led_correction.json from led_calibration.py, or None."""
+    path = Path(cal_dir) / LED_FILE
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def led_model(level, correction, train=LED_TRAIN):
+    """(dark c (7,), gain G (7,), note) for converting currents read at LED setting `level` to the training light:
+        i_train = c + (i_level - c) / G
+    i.e. each reading = dark/offset current c + light, and the light scales with the LED's PWM duty when the colour
+    stays the same (white 0xFF / 0x40: 3.980-3.987 for 255/64 while the fiber bends, led_correction.ipynb;
+    FF 33 33 / A0 20 20: 1.595-1.598 for 255/160). G is the measured gain_after_dark of a calibrated setting, else
+    LED_GAIN. (None, None, note) when there is nothing to convert: setting unknown (older firmware), the training
+    light, another colour (white: the light reaches the photodiodes differently), or no matching calibration.
+    `train`: the LED setting the model was trained at (BundleCnn.train_led)."""
+    if correction and correction.get("train_level", LED_TRAIN) != train:
+        correction = None  # made for another training light
+    if level is None:
+        return None, None, "LED setting unknown"
+    level = int(level)
+    if level == train:
+        return None, None, f"LED {level} (training light)"
+    if not correction or "dark_pa" not in correction:
+        return None, None, f"LED {level}: not calibrated (demo/led_calibration.py)"
+    if level <= 0:
+        return None, None, f"LED {level}: off"
+    cal = correction.get("levels", {}).get(str(level))
+    if cal is not None and "gain_after_dark" in cal:
+        return np.asarray(correction["dark_pa"], float), np.asarray(cal["gain_after_dark"], float), \
+            f"LED {level}: corrected"
+    gain = nominal_gain(level, train)
+    if gain is not None:
+        return np.asarray(correction["dark_pa"], float), np.full(7, gain), \
+            f"LED {level}: corrected (nominal gain {gain:.3f})"
+    return None, None, f"LED {level}: another colour than the training light, can't be converted"
+
+
+def to_train_level(currents, level, correction, train=LED_TRAIN):
+    """Photodiode currents (..., 7) [pA] read at LED `level` -> what they'd be at the training level (unchanged
+    when led_model has nothing to convert). Features computed from converted currents, against a converted
+    straight baseline, are on the training data's scale."""
+    c, g, _ = led_model(level, correction, train)
+    i = np.asarray(currents, float)
+    return i if c is None else c + (i - c) / g
+
+
+def led_scale(level, correction, straight=None, train=LED_TRAIN):
+    """Per-photodiode factors k (7,), f_train = k * f_level, and a short note: the same correction as
+    to_train_level, for features already computed against a straight baseline `straight` (currents at `level`;
+    default: the calibration's straight fiber). k = (1 - c / i_straight,train) / (1 - c / i_straight,level)."""
+    c, g, note = led_model(level, correction, train)
+    if c is None:
+        return np.ones(7), note
+    s = np.asarray(straight if straight is not None else correction["levels"][str(int(level))]["straight_pa"], float)
+    return (1 - c / to_train_level(s, level, correction, train)) / (1 - c / s), note
+
+
+def detect_level(straight, correction, max_ratio=2.5):
+    """LED setting of a recording without an led column (firmware before 2026-12-01), from its straight-fiber
+    currents (7,) [pA]. That firmware set the LED once at boot, one bit shifted: "0x40" showed the training light
+    (LED_TRAIN), "0xFF" white plus the white die at half (~4-5x brighter, a light nothing else reproduces). So:
+    LED_TRAIN if the dark-corrected brightness is within `max_ratio` of the calibration's straight fiber in the
+    training light (fiber position and sessions vary it ~0.5-2x), else None (unknown). None without a calibration."""
+    if not correction or "train_straight_pa" not in correction or correction.get("train_level") != LED_TRAIN:
+        return None
+    c, ref = np.asarray(correction["dark_pa"], float), np.asarray(correction["train_straight_pa"], float)
+    ratio = np.nanmedian((np.asarray(straight, float) - c) / (ref - c))
+    if not np.isfinite(ratio) or ratio <= 0:
+        return None
+    return LED_TRAIN if ratio < max_ratio else None
 
 
 # ----------------------------------------------------------------------------- reading a torch .pt without torch
@@ -127,12 +219,15 @@ class BundleCnn:
     """The trained bundle CNN from demo.ipynb: features (7,) -> 18 B-spline control-point coordinates [mm, rig
     frame], and from there points along the fiber."""
 
-    def __init__(self, cal_dir=CAL_DIR, n_pts=N_PTS):
-        path = Path(cal_dir) / MODEL_NAME
+    def __init__(self, cal_dir=CAL_DIR, n_pts=N_PTS, model_name=None):
+        names = [model_name] if model_name else [TAKES_MODEL_NAME, MODEL_NAME]
+        path = next((Path(cal_dir) / n for n in names if (Path(cal_dir) / n).exists()), Path(cal_dir) / names[-1])
         if not path.exists():
-            raise FileNotFoundError(f"{path} not found: run demo.ipynb once, it trains and saves the CNN")
+            raise FileNotFoundError(f"{path} not found: run demo.ipynb (grid) or takes_training.ipynb once")
         d = load_pt(path)
+        self.path = path
         self.info = {k: d.get(k) for k in ("trained_on", "settings", "feature_cols", "target_cols")}
+        self.train_led = int(d.get("led", LED_TRAIN))  # LED setting of the training data (older files: the grid's)
         self.w = {k: np.asarray(v, np.float64) for k, v in d["state_dict"].items()}
         s = d["scaling"]
         self.c_mean, self.c_std, self.r_std = s["c_mean"], s["c_std"], s["r_std"]
@@ -143,10 +238,13 @@ class BundleCnn:
         self.n_ctrl = cal["bspline"]["n_ctrl"]
         self.basis = bspline_basis(knots, degree, np.linspace(0, 1, n_pts))   # (n_pts, n_ctrl)
         self.current_cols = cal["features"]["current_columns"]                  # i1_pa .. i7_pa, in model order
+        self.led_correction = load_led_correction(cal_dir)
 
-    def features(self, currents, straight):
-        """f_k = i_k / i_k,straight - 1 (demo.ipynb), for (7,) or (n, 7) currents [pA]."""
-        x = np.asarray(currents, float) / np.asarray(straight, float) - 1
+    def features(self, currents, straight, led=None):
+        """f_k = i_k / i_k,straight - 1 (demo.ipynb), for (7,) or (n, 7) currents [pA], both at LED level `led`.
+        At another level than the training data's, both are converted to the training level first (to_train_level)."""
+        x = (to_train_level(currents, led, self.led_correction, self.train_led)
+             / to_train_level(straight, led, self.led_correction, self.train_led) - 1)
         if self.ignore_pd1:
             x = x.copy()
             x[..., 0] = 0.0

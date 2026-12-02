@@ -49,7 +49,8 @@ import cv2
 import numpy as np
 
 from common import FONT, add_device_args, cam, esp, fit, label, message, open_devices
-from models import CAL_DIR, BundleCnn, Projector, load_calibration
+from led_warmup import load_warmup, warmup_left
+from models import CAL_DIR, BundleCnn, Projector, led_scale, load_calibration
 from recorder import Recorder
 from render import HEX_PRED, HEX_TRUTH, Plot3D
 
@@ -264,7 +265,8 @@ class ReplayMcu:
                 j = int(np.searchsorted(st, t, "right"))
             last = t
             while j < len(st) and st[j] <= t:
-                self.latest = {c: v[j] for c, v in self.take.sensor.items()}
+                self.latest = {c: (int(v[j]) if c in ("led", "led_ms") else v[j])   # as the MCU's readings;
+                               for c, v in self.take.sensor.items() if not np.isnan(v[j])}  # nan: not recorded
                 self.latest_t = time.monotonic()
                 self.history.append((self.latest_t, self.latest))
                 j += 1
@@ -275,6 +277,9 @@ class ReplayMcu:
 
     def send_cmd(self, cmd):
         pass
+
+    def health(self):
+        return ""
 
     def add_listener(self, fn):
         pass
@@ -301,6 +306,10 @@ def draw_shape(panel, px, frame_shape, color, thickness):
     cv2.circle(panel, tuple(pts[-1]), 4 * (thickness + 2), color, -1, cv2.LINE_AA, shift=2)
 
 
+def fmt_s(s):
+    return f"{s:.0f} s" if s < 90 else f"{s / 60:.0f} min"
+
+
 def take_start_baseline(take, margin=0.5):
     """demo.ipynb's default reference: mean currents before the first movement step, else the recorded one."""
     st, steps = take.sensor["t"], take.steps()
@@ -323,13 +332,17 @@ def main():
     ap.add_argument("--spin", type=float, default=0.0, help="Rotate the 3D view by this many deg/s")
     ap.add_argument("--replay", metavar="TAKE", help="Play a recorded take instead of the cameras and MCU")
     ap.add_argument("--speed", type=float, default=1.0, help="Replay speed (default 1)")
+    ap.add_argument("--led", type=int, help="LED setting of the readings, for firmware that doesn't report it (1064: "
+                                            "training light, 1255: same colour at full); readings at full are "
+                                            "converted with led_correction.json (demo/led_calibration.py)")
     a = ap.parse_args()
 
     cal = load_calibration(a.cal)
     model = BundleCnn(a.cal)
-    print(f"ML: bundle CNN, trained on {model.info.get('trained_on')}")
+    warmup = load_warmup(a.cal)
+    print(f"ML: bundle CNN {model.path.name}, trained on {model.info.get('trained_on')} at LED {model.train_led}")
 
-    baseline, baseline_src = None, None
+    baseline, baseline_src, baseline_led = None, None, None
     if a.replay:
         from take import Take
         tk = Take(a.replay)
@@ -358,6 +371,7 @@ def main():
         cv_live.start()
 
     ml = None                         # dict(t reading (monotonic), done, xyz, took)
+    led_note = ""
     ml_hist = deque(maxlen=200)       # (t reading, xyz): the ML at the moment of a CV frame, for the tip error
     ml_rate = deque(maxlen=10)
     last_reading = 0.0
@@ -377,8 +391,10 @@ def main():
         print(text)
 
     def meta():
-        return {"config": cfg, "steps": steps, "sensor_fields": esp.FIELDNAMES, "baseline_i_pa": baseline,
-                "baseline_source": baseline_src, "live": True,
+        return {"config": cfg, "steps": steps, "sensor_fields": [*esp.FIELDNAMES, "led", "led_ms"],
+                "baseline_i_pa": baseline,
+                "baseline_source": baseline_src, "baseline_led": baseline_led, "live": True,
+                "led": (mcu.latest or {}).get("led", a.led) if mcu else None,
                 "cams": {k: {"label": c.label, "idx": c.idx, "name": c.name} for k, c in cams.items()}}
 
     def save_live(rec, log):
@@ -403,11 +419,15 @@ def main():
             # ML on every new reading
             if mcu and mcu.latest is not None and mcu.latest_t != last_reading:
                 last_reading = mcu.latest_t
-                if baseline:
+                led = mcu.latest.get("led", a.led)
+                led_note = led_scale(led, model.led_correction, train=model.train_led)[1]
+                if baseline and baseline_led is not None and led != baseline_led:
+                    led_note = f"LED is {led}, the baseline was taken at {baseline_led}: press b"
+                elif baseline:
                     t0 = time.perf_counter()
-                    rows = [r for _, r in list(mcu.history)[-max(1, a.smooth):]] or [mcu.latest]
-                    cur = np.mean([[r[f] for f in model.current_cols] for r in rows], axis=0)
-                    xyz = model.shape(model.features(cur, baseline))
+                    rows = [r for _, r in list(mcu.history)[-max(1, a.smooth):] if r.get("led", a.led) == led]
+                    cur = np.mean([[r[f] for f in model.current_cols] for r in rows or [mcu.latest]], axis=0)
+                    xyz = model.shape(model.features(cur, baseline, led))
                     took = time.perf_counter() - t0
                     ml = dict(t=last_reading, done=time.monotonic(), xyz=xyz, took=took)
                     ml_hist.append((last_reading, xyz))
@@ -445,7 +465,8 @@ def main():
                 plot_key, plot_img = key, plot.draw(shown, azim, "   ".join(info))
             left = plot_img.copy()
             if mcu:
-                cam.draw_photodiodes(left, mcu.latest, now - mcu.latest_t, baseline, x0=10, y0=10)
+                cam.draw_photodiodes(left, mcu.latest, now - mcu.latest_t, baseline, x0=10, y0=10,
+                                     warn=mcu.health())
 
             # cameras, with the shapes drawn on them
             panels = []
@@ -469,13 +490,19 @@ def main():
             # finish a baseline capture
             if capturing is not None and now - capturing >= BASELINE_S:
                 rows = mcu.recent(capturing)
+                levels = [r.get("led", a.led) for _, r in rows]
+                baseline_led = max(set(levels), key=levels.count) if rows else None
+                rows = [(t, r) for (t, r), lv in zip(rows, levels) if lv == baseline_led]
                 if len(rows) >= 2:
-                    baseline = np.mean([[r[f] for f in cam.PD_FIELDS] for _, r in rows], axis=0).tolist()
+                    baseline = cam.baseline_of([r for _, r in rows])
                     baseline_src = f"captured {datetime.now().isoformat(timespec='seconds')} ({len(rows)} readings)"
                     if recorder:
                         recorder.mark("baseline_end", t=now)
                         recorder.set_baseline(baseline, baseline_src)
-                    say(f"baseline set from {len(rows)} readings")
+                    left, _ = warmup_left(rows[-1][1], warmup)
+                    say(f"baseline set from {len(rows)} readings" + (
+                        f", but the LED is still warming up: it will drift, take it again in {fmt_s(left)}"
+                        if left else ""))
                 else:
                     say("baseline failed: no MCU readings")
                 capturing = None
@@ -496,6 +523,12 @@ def main():
                 r = [x for x in ml_rate if now - x < 5]
                 hz = (len(r) - 1) / (r[-1] - r[0]) if len(r) > 1 and r[-1] > r[0] else 0
                 bar.append(f"ML {ml['took'] * 1e3:.1f} ms, {hz:.1f}/s")
+            if led_note and led_note != "LED level unknown":
+                bar.append(led_note)
+            left, measured = warmup_left(mcu.latest if mcu else None, warmup)
+            if left:
+                bar.append(f"LED warming up: ~{fmt_s(left)} left" + ("" if measured else " (not measured: "
+                                                                            "demo/led_warmup.py)"))
             if cv_live.state == "off":
                 bar.append("CV off (c)")
             elif cv_live.state == "aligning":

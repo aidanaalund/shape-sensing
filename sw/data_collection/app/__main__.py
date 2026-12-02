@@ -225,7 +225,7 @@ def main():
                           f" | m back to grid | q quit")
             im = cam.draw(combined, done, pos, shown, banner, counts if measuring else None)
             if mcu:
-                cam.draw_photodiodes(im, mcu.latest, time.monotonic() - mcu.latest_t, baseline)
+                cam.draw_photodiodes(im, mcu.latest, time.monotonic() - mcu.latest_t, baseline, warn=mcu.health())
             cv2.imshow(win, im)
             k = cv2.waitKeyEx(15)  # always reached, so q / X work even with a camera down
             if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1: # window closed with X

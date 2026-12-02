@@ -19,6 +19,19 @@ FIELDNAMES = ['t_ms', 'vref_uv', 'vo1_uv', 'vo2_uv', 'vo3_uv',
 
 
 HISTORY = 2000  # readings kept in memory (~8 min at 4 Hz)
+VOLT_FIELDS = FIELDNAMES[1:9]  # vref_uv, vo1_uv .. vo7_uv
+CORRUPT_WINDOW_S = 60.0        # Mcu.health() counts corrupted readings over this long
+
+
+def is_corrupt(reading):
+    """True for a reading the ADC got wrong. The reference and the photodiode amplifier outputs are always positive
+    (~50-210 mV, even with the LED off), but a failed ADC read gives exactly 0 or large negative values on some
+    channels (seen on 2026-12-01: vo3 = vo5 = 0, vo6 = -859 mV, vo7 = -1181 mV). `reading`: {field: number or
+    str}; a field that doesn't parse counts as corrupt."""
+    try:
+        return any(float(reading[f]) <= 0 for f in VOLT_FIELDS)
+    except (KeyError, TypeError, ValueError):
+        return True
 
 
 class Mcu:
@@ -34,6 +47,10 @@ class Mcu:
         self.latest_t = 0.0   # time.monotonic() when `latest` arrived
         self.history = deque(maxlen=HISTORY)  # (time.monotonic(), reading) of recent readings, for overlays
         self._listeners = []  # fn(t, reading) for every reading, on the reader thread (recording)
+        self.corrupt = 0      # corrupted readings dropped (is_corrupt); still written to snapshot csvs, raw
+        self._after_corrupt = False  # the reading after a corrupted one has had a channel too high: dropped too
+        self._corrupt_t = deque(maxlen=1000)
+        self._corrupt_said = 0.0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -104,20 +121,42 @@ class Mcu:
                 if line.startswith("#"):  # Status/log
                     print(line)
                 elif line:  # Data
-                    row = dict(zip(FIELDNAMES, line.split(',')))
+                    parts = line.split(',')
+                    row = dict(zip(FIELDNAMES, parts))  # snapshot csvs keep FIELDNAMES only
                     try:
-                        self.latest = {k: int(v) for k, v in row.items()}
+                        reading = {k: int(v) for k, v in row.items()}
+                        # newer firmware: LED level (0-255), then ms since the LED was last set
+                        for name, v in zip(("led", "led_ms"), parts[len(FIELDNAMES):]):
+                            reading[name] = int(v)
+                        if is_corrupt(reading):  # not shown, not used, not recorded in demo takes
+                            raise ValueError("corrupt")
+                        if self._after_corrupt:
+                            self._after_corrupt = False
+                            raise ValueError("after corrupt")
+                        self.latest = reading
                         self.latest_t = time.monotonic()
                         self.history.append((self.latest_t, self.latest))
                         for fn in self._listeners:
                             fn(self.latest_t, self.latest)
-                    except ValueError:
-                        pass  # garbled line; still saved below if recording
+                    except ValueError as e:  # garbled or corrupted line; still saved below if recording
+                        self._after_corrupt = str(e) != "after corrupt"
+                        self.corrupt += 1
+                        now = time.monotonic()
+                        self._corrupt_t.append(now)
+                        if now - self._corrupt_said > 10:
+                            self._corrupt_said = now
+                            print(f"WARNING: corrupted MCU reading dropped ({self.corrupt} so far): {line[:80]}")
                     if self._writer:
                         self._writer.writerow(row)
                         self._rows += 1
                 if self._file and time.monotonic() >= self._deadline:
                     self._end_snapshot()
+
+    def health(self):
+        """'' or a warning when readings were corrupted recently (ADC / wiring trouble)."""
+        now = time.monotonic()
+        n = sum(1 for t in self._corrupt_t if now - t < CORRUPT_WINDOW_S)
+        return f"ADC: {n} bad reading{'s' * (n != 1)} dropped ({CORRUPT_WINDOW_S:.0f} s)" if n else ""
 
     def close(self):
         self._stop.set()

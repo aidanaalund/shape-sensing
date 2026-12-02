@@ -63,7 +63,12 @@
 		spi-cpha;
 		spi-one-frame = <0xf0>;  /* 625 ns high / 625 ns low */
 		spi-zero-frame = <0xc0>; /* 312.5 ns high / 937.5 ns low */
-		/* SK6812 RGBW: 32 bits/pixel, GRBW order. For an RGB-only SK6812, drop WHITE. */
+		/*
+		 * SK6812 RGBW: 32 bits/pixel, GRBW order (the led_strip API always sends W = 0).
+		 * 2026-12-01: a boot frame shifted by one bit gave more light than any 24-bit frame
+		 * can, i.e. it turned a white die on (hw/docs/neopixel.pdf, SK6812WWA, is another part).
+		 */
+		reset-delay = <80>; /* us low before the pixel latches a frame */
 		color-mapping = <LED_COLOR_ID_GREEN
 				 LED_COLOR_ID_RED
 				 LED_COLOR_ID_BLUE

@@ -1,6 +1,6 @@
 /*
  * Minimal polled driver for the TI ADS1256 24-bit delta-sigma ADC.
- * Single-ended reads against AINCOM, one channel at a time.
+ * Single-ended (vs AINCOM) or differential reads, one channel at a time.
  */
 
 #ifndef ADS1256_H_
@@ -66,7 +66,18 @@ int ads1256_read_raw(const struct ads1256 *adc, uint8_t ain, int32_t *raw);
 /** One settled conversion with an arbitrary MUX register value (AINP << 4 | AINN). */
 int ads1256_read_mux(const struct ads1256 *adc, uint8_t mux, int32_t *raw);
 
+/** Read STATUS..DRATE into regs[4] and compare with what ads1256_init wrote (MUX is skipped: every read
+ *  changes it). Returns 0 if they match, 1 if the ADC's settings changed (e.g. it reset after a supply or
+ *  wiring glitch: then call ads1256_init again), or a negative error. */
+int ads1256_check(const struct ads1256 *adc, enum ads1256_drate drate, uint8_t regs[4]);
+
 /** Convert a raw code to microvolts at the ADC input pin. */
 int32_t ads1256_raw_to_uv(const struct ads1256 *adc, int32_t raw);
+
+/** Convert a raw code to nanovolts (keeps the resolution of high PGA gains: 1 LSB = 37 nV at PGA 16). */
+int64_t ads1256_raw_to_nv(const struct ads1256 *adc, int32_t raw);
+
+/** Largest raw code: a conversion at +/- this is clipped (input outside +/-2*Vref/PGA). */
+#define ADS1256_RAW_MAX 0x7FFFFF
 
 #endif /* ADS1256_H_ */

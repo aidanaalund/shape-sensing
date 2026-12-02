@@ -4,7 +4,7 @@
     <out>/<YYYY-mm-dd_HH-MM-SS>/
         cam_l.avi, cam_r.avi   every frame each camera delivered (MJPG)
         frames.csv             cam, idx, t           idx = frame number in that camera's video
-        sensor.csv             t, t_ms, vref_uv, ..., i7_pa   every MCU reading
+        sensor.csv             t, t_ms, vref_uv, ..., i7_pa, led, led_ms   every MCU reading (led: newer takes)
         events.csv             t, kind, label        kind: step (movement caption), sync (clap), baseline_start/_end
         meta.json              config, cameras, photodiode baseline (straight fiber), steps, counts
         sync.json              phone video alignment, written by sync.py
@@ -31,6 +31,7 @@ import cv2
 import numpy as np
 
 CAMS = ("l", "r")
+VOLT_FIELDS = ["vref_uv"] + [f"vo{k}_uv" for k in range(1, 8)]  # always > 0 unless the ADC read failed
 MAX_GAP = 0.5  # [s] no frame for longer than this: the camera was disconnected
 
 
@@ -44,6 +45,12 @@ class Take:
                 times.setdefault(r["cam"], []).append((int(r["idx"]), float(r["t"])))
         self.frame_times = {k: np.array([t for _, t in sorted(v)]) for k, v in times.items()}
         self.sensor = _read_numeric_csv(self.folder / "sensor.csv")
+        bad = np.zeros(len(self.sensor.get("t", ())), bool)
+        for c in VOLT_FIELDS:  # corrupted ADC readings (see mcu.is_corrupt): older takes recorded them too
+            if c in self.sensor:
+                bad |= self.sensor[c] <= 0
+        self.corrupt_readings = int(bad.sum())
+        self.sensor = {c: v[~bad] for c, v in self.sensor.items()}
         self.events = []
         p = self.folder / "events.csv"
         if p.exists():
@@ -269,14 +276,16 @@ def load_shapes(path):
 
 
 def _read_numeric_csv(path):
-    """{column: float array} of a csv with a header; rows that don't parse (a partial last line) are skipped."""
+    """{column: float array} of a csv with a header; empty cells are nan (e.g. led with older firmware), rows that
+    don't parse (a partial last line) are skipped."""
     with open(path, newline="", encoding="utf8") as f:
         rd = csv.reader(f)
         header = next(rd)
         rows = []
         for r in rd:
             try:
-                rows.append([float(x) for x in r])
+                if len(r) == len(header):
+                    rows.append([float(x) if x != "" else np.nan for x in r])
             except ValueError:
                 continue
     arr = np.array(rows, float).reshape(-1, len(header))

@@ -83,6 +83,20 @@ save_shapes(tk.folder, t=t_done, pred=pred, truth=truth_xyz, t_truth=t, units="m
 - If outputs end up more than 1 s apart, render with `--hold <seconds>` so the shape stays on screen until the
   next one.
 
+### CV on every camera frame: `demo/cv_frames.py`
+
+The notebook segments one frame pair per MCU reading (~4/s), and `live.py --cv` keeps up with ~2/s. For a smooth
+ground truth in the video, run the same CV (`fiber_cv.py`) on every frame pair of the recorded videos (~15/s):
+
+```
+python demo/cv_frames.py ../data/training/<take>           # all cores but 2; --workers N, --redo
+```
+
+It saves every pair to `<take>/cv_frames.npz` (NaN where the CV failed, `problem` says why) and puts the valid
+shapes into `shapes.npz` as the truth track, keeping its ML track (`--no-shapes` to leave it alone). The previous
+`shapes.npz` is kept once, as `shapes_live.npz` if it came from `live.py`, else `shapes_prev.npz`. Run it after
+the notebook if you use both: the notebook writes `shapes.npz` without it.
+
 ## 3. Line up the phone video: `demo/sync.py`
 
 ```
@@ -172,3 +186,119 @@ python demo/render.py ../data/demo/<take> --shapes ../data/demo/<take>/shapes_li
 
 The ML/CV code lives in `demo/models.py` and `demo/fiber_cv.py`, copied from `demo.ipynb`. If the notebook's model
 or CV changes, update these too.
+
+## Training data from takes: `takes_training.ipynb`
+
+The quick way to collect training data: continuous takes, labelled afterwards by the cameras (every MCU reading,
+~4 per second). Record at white 0xFF (the firmware's boot setting since 2026-12-01), after ~10 min of warm-up:
+
+```
+python demo/record.py --out ../data/training
+```
+
+Per take: `r`, hold the fiber **straight and still for 3 s** (the take's baseline), then move it **slowly**
+(tip < 40 mm/s: faster readings are dropped) through every shape you want the model to know, incl. the demo moves;
+keep hands out of the fiber between the clamp and the green cap; `r` to stop. 2-3 min per take, several takes.
+Then run `data_processing/notebooks/takes_training.ipynb`: it labels the readings in parallel (~2 min per 3-min
+take on 16 cores, cached), drops failed / fast ones, trains the bundle CNN, reports the error with blocks of time
+held out, and saves `bundle_cnn_takes.pt` next to the grid model. `live.py` and `demo.ipynb` use it whenever it
+exists (delete or rename it to go back to the grid CNN); its LED setting is saved with it, so readings at that
+setting need no conversion.
+
+## LED brightness: `demo/led_calibration.py`
+
+> **Since 2026-12-01** the training data's light is known to be the colour G/R/B = A0/20/20, not white 0x40 (see
+> *LED colour of the training data* below). The firmware's `m` is now that colour (reported as `led` 1064) and `f` the
+> same colour as bright as it goes (FF/33/33, 1255, ×1.6 the light, about half the noise); `w` / `W` are white
+> 0x40 / 0xFF, for diagnostics only. The firmware boots at `f`. Everything below works the same with train = 1064 and
+> full = 1255; the numbers quoted are from the white calibration. `led_correction.json` is currently the interim one
+> from `led_colour_test.py` (straight + dark only); run `led_calibration.py` once with the new firmware to replace it
+> and get the paired check.
+
+The ML training data (grid, 2026-11-23) was recorded with the LED at 0x40. At full brightness (0xFF), the readings
+have 3–6× less noise. The features (`i / i_straight − 1`) cancel a per-photodiode gain but not an offset (dark
+current, amplifier and reference offsets). So at 0x40 the same bend gives a smaller feature, and by a different
+amount for each photodiode. This script measures each photodiode's dark current `c` (LED off) and checks the
+model: every reading is `c` plus light that scales with the LED level. Readings at 0xFF are then converted to
+0x40 before the features are computed: `i_0x40 = c + (i_0xFF − c) / G`, with `G` ≈ 255/64 = 3.98
+(`models.to_train_level`). For features, this is a factor `k` per photodiode, `f_0x40 = k · f_0xFF`. It needs
+about 2 minutes and no ground truth. `data_processing/notebooks/led_correction.ipynb` plots the calibration and
+compares the corrections.
+
+1. Flash the sensor firmware (`fw/apps/sensor`). It adds LED commands: `x` off, `m` 0x40, `f` full, `a` alternate
+   0x40/0xFF every sample. It also adds the LED level as the last CSV column (older software ignores it). It starts
+   at full brightness.
+2. Close the other apps (they hold the serial port), then run `python demo/led_calibration.py`. Follow the
+   prompts:
+   - fiber hanging straight while the LED alternates and warms up (until it drifts less than 0.05 %/min; Ctrl+C
+     skips the wait), then 12 s of straight readings
+   - about 60 s of slowly bending the fiber in all directions
+   - straight again, then LED off for the dark readings (last, so the LED doesn't cool down before the rest)
+3. It prints a table and saves `led_correction.json` next to the model. It also saves the raw readings to
+   `../data/led_calibration/<timestamp>/`.
+
+Reading the table:
+
+- `gain after dark` should be about 3.98 (255/64) on every photodiode. If it is, the model holds. If it isn't,
+  the light reaching the photodiodes changed between brightness levels.
+- `k offset (used)` is the model's factor, from the dark and straight readings.
+- `k paired (check)` is the slope of the 0x40 feature against the 0xFF feature while bending, through 0 and with
+  an intercept. It is only a check. It also absorbs whatever else changed while you moved the fiber: on 12-01,
+  the gain of PD2 and PD3 rose by 0.1–0.2 % while the fiber was moving, so their slope through 0 came out as 1.13
+  and 1.24 instead of the model's 0.91 and 0.89. The first version of this script used this slope.
+- `--refit <folder>` fits a saved calibration again (no MCU needed).
+- The drift row compares the two straight phases. Slow drift is removed by interpolating each level's baseline
+  between them, but large values mean the LED was still warming up.
+
+`live.py` then converts every reading at 0xFF automatically. The status bar shows `LED 255: corrected`, or
+`not calibrated` if the file is missing. Take the baseline (`b`) at the same LED level you run at; `live.py` warns
+if the level changed since. For firmware that doesn't report the LED level, pass `--led 255`.
+
+Takes from `record.py` / `live.py` save the LED level with every reading (`led` column of `sensor.csv`) and in
+`meta.json`. `demo.ipynb` converts takes at another level automatically (`LED_CORRECTION = "model"`; `"paired"`
+and `"none"` are there to compare against the CV ground truth). For older takes without the column, it detects
+the level from the currents (`TAKE_LED` overrides it). Elsewhere:
+
+```python
+from models import CAL_DIR, load_led_correction, to_train_level
+cor = load_led_correction(CAL_DIR)
+X = to_train_level(I, led, cor) / to_train_level(I_straight, led, cor) - 1   # currents (n, 7) at LED `led`
+```
+
+### LED colour of the training data: `demo/led_colour_test.py`
+
+The NeoPixel is an SK6812 RGBW (4 dies, 32-bit frames). Until 2026-12-01 the firmware set it only at boot, and the
+first frame after power-up arrives shifted by one bit, because the data line sits high until the first SPI transfer.
+So "white 0x40" was shown as G R B = A0 20 20 (green-heavy), and "white 0xFF" also lit the white die at half. The
+firmware now sends a throwaway frame first. It has two extra settings: `g` (A0 20 20, the old boot colour) and `G`
+(FF 33 33, the same colour as bright as it goes). The test records white 0x40, `g`, `G`, white 0xFF and dark with
+the fiber straight, and checks which one matches the straight fiber of the 11-30 demo takes. Result (12-01, 18:36):
+`g` matched to 2.3 % rms, white 0x40 15 %; `G` / `g` = 1.595–1.598 on every photodiode. So `m` / `f` are now `g` / `G`.
+Recordings without an `led` column (before 12-01) are the training light, unless they were booted at full brightness
+(white die on, ~4–5× brighter): those can't be converted (`models.detect_level` returns None).
+
+## LED warm-up: `demo/led_warmup.py`
+
+After being dark (power-up, LED off, or a change of level), the LED's light keeps changing for minutes while it
+warms up. Every photodiode changes by about the same percentage: on 12-01, 8.5–10 min after power-up, it was still
+about +0.04 %/min. A typical bend signal is about 0.3%, so a baseline taken during warm-up drifts into false
+bends. The common part can't just be removed from the features, because about a third of the real bend signal is
+common to all photodiodes too. Instead, wait until the LED is warm before taking a baseline.
+
+The firmware reports `led_ms`, the time since the LED was last set (last CSV column). This script measures once how
+long warm-up takes:
+
+```
+python demo/led_warmup.py              # LED off 5 min, then full; records until stable (< 0.03 %/min for 2 min)
+python demo/led_warmup.py --off 0      # from now: run it right after plugging in the MCU for the cold-start case
+```
+
+The fiber has to hang still for the whole measurement, up to `--minutes` (default 30); Ctrl+C stops early. It
+fits an exponential and saves `stable_after_s` to `led_warmup.json` next to the model. If it stopped before the
+drift settled, the time is extrapolated from the fit. The result holds for that much time dark: after longer (a
+night), warm-up takes longer.
+
+`live.py` then shows `LED warming up: ~N min left` while `led_ms` is shorter than that. Until the warm-up is
+measured, it assumes 10 min. A baseline (`b`) taken during warm-up gets a warning to take it again later. After
+`led_calibration.py`, the LED warms up again: it alternated during the calibration, so it is cooler than at full
+brightness.
