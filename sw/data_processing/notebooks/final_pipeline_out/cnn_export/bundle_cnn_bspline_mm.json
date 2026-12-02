@@ -1,0 +1,85 @@
+{
+ "target": "bspline_mm",
+ "outputs": [
+  "y_bs3d_c0_x_mm",
+  "y_bs3d_c0_y_mm",
+  "y_bs3d_c0_z_mm",
+  "y_bs3d_c1_x_mm",
+  "y_bs3d_c1_y_mm",
+  "y_bs3d_c1_z_mm",
+  "y_bs3d_c2_x_mm",
+  "y_bs3d_c2_y_mm",
+  "y_bs3d_c2_z_mm",
+  "y_bs3d_c3_x_mm",
+  "y_bs3d_c3_y_mm",
+  "y_bs3d_c3_z_mm",
+  "y_bs3d_c4_x_mm",
+  "y_bs3d_c4_y_mm",
+  "y_bs3d_c4_z_mm",
+  "y_bs3d_c5_x_mm",
+  "y_bs3d_c5_y_mm",
+  "y_bs3d_c5_z_mm"
+ ],
+ "output_unit": "mm",
+ "output_frame": "rig frame: origin at the clamp exit, z up (along the rails), x / y along the grid x / y",
+ "inputs": [
+  "f_di1",
+  "f_di2",
+  "f_di3",
+  "f_di4",
+  "f_di5",
+  "f_di6",
+  "f_di7"
+ ],
+ "input_definition": "f_di_k = i_k / i_ref_k - 1 (mean photodiode current of a reading vs the straight-fiber reference); i1 = centre photodiode, i2..i7 = ring clockwise from the top",
+ "reference_position": "r10_c10",
+ "reference_currents_pa": {
+  "i1_pa": 336413.3,
+  "i2_pa": 126146.9,
+  "i3_pa": 81252.0,
+  "i4_pa": 111238.7,
+  "i5_pa": 107184.1,
+  "i6_pa": 462211.7,
+  "i7_pa": 166434.5
+ },
+ "bspline": {
+  "degree": 3,
+  "n_ctrl": 6,
+  "knots": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.3333333333333333,
+   0.6666666666666666,
+   1.0,
+   1.0,
+   1.0,
+   1.0
+  ],
+  "control_point_order": "c0..c5, each (x, y, z)"
+ },
+ "training": {
+  "dataset": "2026-11-23_10-28-19",
+  "subset": "all sessions",
+  "rows": "samples",
+  "n_rows": 3016,
+  "n_positions": 149
+ },
+ "cnn_params": {
+  "channels": 16,
+  "hidden": 64,
+  "epochs": 1500,
+  "lr": 0.003,
+  "weight_decay": 0.001
+ },
+ "cv_mean_error_mm": {
+  "LOO": 5.52271694465643,
+  "10-fold": 6.315078292142969
+ },
+ "mm_scale": {
+  "source": "fiber",
+  "mm_per_unit": 368.9002466114836
+ },
+ "torch_version": "2.15.0+cpu"
+}

@@ -1,0 +1,169 @@
+K,subset,target,model,rows,mean err,median err
+5,all sessions,tip_mm,baseline,averaged rows,54.793386468291175,52.16820317714955
+5,all sessions,tip_mm,baseline,"sample rows, per sample",54.93846574297664,52.207488157709626
+5,all sessions,tip_mm,baseline,"sample rows, per position",54.80006759668405,52.207488157709626
+5,all sessions,tip_mm,linear,averaged rows,22.699981650533676,20.538435248356585
+5,all sessions,tip_mm,linear,"sample rows, per sample",22.838876882649558,21.04161241732455
+5,all sessions,tip_mm,linear,"sample rows, per position",22.67812279957799,20.409627422532537
+5,all sessions,tip_mm,ridge,averaged rows,22.698778417352965,21.150747041908655
+5,all sessions,tip_mm,ridge,"sample rows, per sample",22.83713908833718,21.029331819700637
+5,all sessions,tip_mm,ridge,"sample rows, per position",22.67692049447425,20.4275145642993
+5,all sessions,tip_mm,nonlinear,averaged rows,17.468349318522854,14.386934051080168
+5,all sessions,tip_mm,nonlinear,"sample rows, per sample",22.261979748044745,13.41487723725496
+5,all sessions,tip_mm,nonlinear,"sample rows, per position",21.8856568713836,13.095948058247735
+5,all sessions,tip_mm,KNN,averaged rows,15.2461470382153,13.56441110309761
+5,all sessions,tip_mm,KNN,"sample rows, per sample",16.190758938369516,13.949389895272162
+5,all sessions,tip_mm,KNN,"sample rows, per position",15.685918389264563,13.330604063606723
+5,all sessions,tip_mm,k-means,averaged rows,18.25141678445026,15.206744155944767
+5,all sessions,tip_mm,k-means,"sample rows, per sample",17.514009821926336,14.733303599836248
+5,all sessions,tip_mm,k-means,"sample rows, per position",16.476202914441,14.358182646307798
+5,all sessions,tip_mm,CNN,averaged rows,12.312561661681007,8.227007325757535
+5,all sessions,tip_mm,CNN,"sample rows, per sample",11.985242552157414,7.845720369993888
+5,all sessions,tip_mm,CNN,"sample rows, per position",11.531152871333488,7.255857701208583
+5,all sessions,bspline_mm,baseline,averaged rows,27.552516269335513,22.032933564539444
+5,all sessions,bspline_mm,baseline,"sample rows, per sample",27.62404735694443,22.084742491791616
+5,all sessions,bspline_mm,baseline,"sample rows, per position",27.555591749277077,22.037381292169727
+5,all sessions,bspline_mm,linear,averaged rows,11.288748835236984,8.640966897455986
+5,all sessions,bspline_mm,linear,"sample rows, per sample",11.359566006784766,8.684895968540037
+5,all sessions,bspline_mm,linear,"sample rows, per position",11.2759491704097,8.633692557462645
+5,all sessions,bspline_mm,ridge,averaged rows,11.283912504292584,8.674400297109681
+5,all sessions,bspline_mm,ridge,"sample rows, per sample",11.35823196952037,8.686017193475308
+5,all sessions,bspline_mm,ridge,"sample rows, per position",11.274943428841569,8.630284133655794
+5,all sessions,bspline_mm,nonlinear,averaged rows,8.682018387446393,5.982973170837599
+5,all sessions,bspline_mm,nonlinear,"sample rows, per sample",11.095890078341737,5.774021459758345
+5,all sessions,bspline_mm,nonlinear,"sample rows, per position",10.905982686042138,5.688184737531627
+5,all sessions,bspline_mm,KNN,averaged rows,7.786146153712815,4.684166412763661
+5,all sessions,bspline_mm,KNN,"sample rows, per sample",8.213338250372832,6.716256779756069
+5,all sessions,bspline_mm,KNN,"sample rows, per position",7.9659149614874085,6.524576310993348
+5,all sessions,bspline_mm,k-means,averaged rows,9.265415023418953,7.267380233127064
+5,all sessions,bspline_mm,k-means,"sample rows, per sample",8.84802978029412,7.233785713335558
+5,all sessions,bspline_mm,k-means,"sample rows, per position",8.33989123287787,6.764334264624329
+5,all sessions,bspline_mm,CNN,averaged rows,5.965647150299438,3.395321021552745
+5,all sessions,bspline_mm,CNN,"sample rows, per sample",5.780817288064502,3.3004958866265808
+5,all sessions,bspline_mm,CNN,"sample rows, per position",5.566198008086889,3.1046798561352476
+5,sessions 1-3,tip_mm,baseline,averaged rows,53.168764635136576,53.04022165613122
+5,sessions 1-3,tip_mm,baseline,"sample rows, per sample",53.3310650058776,53.104426969670925
+5,sessions 1-3,tip_mm,baseline,"sample rows, per position",53.179597973671434,53.104426969670925
+5,sessions 1-3,tip_mm,linear,averaged rows,18.163687179937202,14.511099092176352
+5,sessions 1-3,tip_mm,linear,"sample rows, per sample",18.371181612395272,14.763378069110136
+5,sessions 1-3,tip_mm,linear,"sample rows, per position",18.141925932865334,14.490647325824815
+5,sessions 1-3,tip_mm,ridge,averaged rows,18.530819510624656,15.510734456871033
+5,sessions 1-3,tip_mm,ridge,"sample rows, per sample",18.372444230925684,14.781793724355143
+5,sessions 1-3,tip_mm,ridge,"sample rows, per position",18.144611536597687,14.486513573162513
+5,sessions 1-3,tip_mm,nonlinear,averaged rows,16.034099943736404,12.554534658603012
+5,sessions 1-3,tip_mm,nonlinear,"sample rows, per sample",20.02985606853852,11.458783338586931
+5,sessions 1-3,tip_mm,nonlinear,"sample rows, per position",19.407355974749198,11.099092814181668
+5,sessions 1-3,tip_mm,KNN,averaged rows,17.777747306746267,15.612664486129106
+5,sessions 1-3,tip_mm,KNN,"sample rows, per sample",18.036343041837203,14.80300317469159
+5,sessions 1-3,tip_mm,KNN,"sample rows, per position",17.149116416609736,14.733303599836272
+5,sessions 1-3,tip_mm,k-means,averaged rows,20.13113054431194,16.259352434084683
+5,sessions 1-3,tip_mm,k-means,"sample rows, per sample",21.57494352372382,16.787186252548874
+5,sessions 1-3,tip_mm,k-means,"sample rows, per position",20.09209629070523,16.289069246180667
+5,sessions 1-3,tip_mm,CNN,averaged rows,14.561106394417376,9.880518934344087
+5,sessions 1-3,tip_mm,CNN,"sample rows, per sample",12.959367661994904,8.960378123460412
+5,sessions 1-3,tip_mm,CNN,"sample rows, per position",12.451908211022399,8.280576800324916
+5,sessions 1-3,bspline_mm,baseline,averaged rows,26.575201608878228,21.86280386585807
+5,sessions 1-3,bspline_mm,baseline,"sample rows, per sample",26.656162025100603,21.92428818587551
+5,sessions 1-3,bspline_mm,baseline,"sample rows, per position",26.58057175777203,21.889647242705657
+5,sessions 1-3,bspline_mm,linear,averaged rows,8.943749774643667,6.165090201382193
+5,sessions 1-3,bspline_mm,linear,"sample rows, per sample",9.053521067101027,6.260692261819927
+5,sessions 1-3,bspline_mm,linear,"sample rows, per position",8.932875374044546,6.2032166165523
+5,sessions 1-3,bspline_mm,ridge,averaged rows,9.072253451309578,6.432408056948576
+5,sessions 1-3,bspline_mm,ridge,"sample rows, per sample",9.053834491386885,6.267460826519008
+5,sessions 1-3,bspline_mm,ridge,"sample rows, per position",8.93386462876586,6.219088529063305
+5,sessions 1-3,bspline_mm,nonlinear,averaged rows,8.043029282876764,5.319074671602582
+5,sessions 1-3,bspline_mm,nonlinear,"sample rows, per sample",9.960883787841642,4.872236873661732
+5,sessions 1-3,bspline_mm,nonlinear,"sample rows, per position",9.633174533878783,4.670652289789392
+5,sessions 1-3,bspline_mm,KNN,averaged rows,8.924696280916283,5.827585687167198
+5,sessions 1-3,bspline_mm,KNN,"sample rows, per sample",9.008888724831051,7.026974895613961
+5,sessions 1-3,bspline_mm,KNN,"sample rows, per position",8.54909320951864,6.585126594921785
+5,sessions 1-3,bspline_mm,k-means,averaged rows,10.045899657016694,7.613395382093204
+5,sessions 1-3,bspline_mm,k-means,"sample rows, per sample",10.890048775180833,8.120794518053332
+5,sessions 1-3,bspline_mm,k-means,"sample rows, per position",10.116706776805778,7.712694198677838
+5,sessions 1-3,bspline_mm,CNN,averaged rows,7.302339034547809,4.272526418203929
+5,sessions 1-3,bspline_mm,CNN,"sample rows, per sample",6.7274600905192035,3.9210682632910094
+5,sessions 1-3,bspline_mm,CNN,"sample rows, per position",6.510336838241381,3.7411024752488373
+10,all sessions,tip_mm,baseline,averaged rows,54.68703953694783,51.929196784524365
+10,all sessions,tip_mm,baseline,"sample rows, per sample",54.8255916762079,51.97058528026382
+10,all sessions,tip_mm,baseline,"sample rows, per position",54.68993513885675,51.90408529766143
+10,all sessions,tip_mm,linear,averaged rows,22.78743009893921,21.267875006043994
+10,all sessions,tip_mm,linear,"sample rows, per sample",22.926837622063914,21.426298100713204
+10,all sessions,tip_mm,linear,"sample rows, per position",22.76826081681392,21.151596932490918
+10,all sessions,tip_mm,ridge,averaged rows,22.81547318855325,21.506467981656577
+10,all sessions,tip_mm,ridge,"sample rows, per sample",22.92676677655774,21.413995009359912
+10,all sessions,tip_mm,ridge,"sample rows, per position",22.768647733708946,21.153466799430685
+10,all sessions,tip_mm,nonlinear,averaged rows,17.128918227221693,14.141188306069969
+10,all sessions,tip_mm,nonlinear,"sample rows, per sample",22.653278809100048,13.359900825818542
+10,all sessions,tip_mm,nonlinear,"sample rows, per position",22.28797605668032,13.054099386496562
+10,all sessions,tip_mm,KNN,averaged rows,15.093850732883796,12.446390105145396
+10,all sessions,tip_mm,KNN,"sample rows, per sample",15.915772909541053,13.820629894286954
+10,all sessions,tip_mm,KNN,"sample rows, per position",15.294019642474879,13.211521433643663
+10,all sessions,tip_mm,k-means,averaged rows,18.07010702139272,15.0570290716789
+10,all sessions,tip_mm,k-means,"sample rows, per sample",18.043377440680516,15.156883586643012
+10,all sessions,tip_mm,k-means,"sample rows, per position",16.722745490164534,14.6129416993739
+10,all sessions,tip_mm,CNN,averaged rows,11.846870272415378,8.803456284551846
+10,all sessions,tip_mm,CNN,"sample rows, per sample",11.090478697695042,7.9411338250562835
+10,all sessions,tip_mm,CNN,"sample rows, per position",10.679549209087604,7.107118580647198
+10,all sessions,bspline_mm,baseline,averaged rows,27.5028160725336,21.92098679589469
+10,all sessions,bspline_mm,baseline,"sample rows, per sample",27.57108227031981,22.009145978842596
+10,all sessions,bspline_mm,baseline,"sample rows, per position",27.504021042949596,21.922653520834693
+10,all sessions,bspline_mm,linear,averaged rows,11.335838951384067,8.659389164602342
+10,all sessions,bspline_mm,linear,"sample rows, per sample",11.407443529552406,8.732728960210402
+10,all sessions,bspline_mm,linear,"sample rows, per position",11.32438374449152,8.656901850742209
+10,all sessions,bspline_mm,ridge,averaged rows,11.345780533552155,8.770643137575675
+10,all sessions,bspline_mm,ridge,"sample rows, per sample",11.40724132547507,8.73405798574911
+10,all sessions,bspline_mm,ridge,"sample rows, per position",11.324444922608658,8.665035996306761
+10,all sessions,bspline_mm,nonlinear,averaged rows,8.492880148282302,5.76544081063529
+10,all sessions,bspline_mm,nonlinear,"sample rows, per sample",11.273046936693776,5.803067589510034
+10,all sessions,bspline_mm,nonlinear,"sample rows, per position",11.085455517675943,5.6611999085133275
+10,all sessions,bspline_mm,KNN,averaged rows,7.704982051501391,4.741264709157697
+10,all sessions,bspline_mm,KNN,"sample rows, per sample",8.054938945428605,6.546327621159916
+10,all sessions,bspline_mm,KNN,"sample rows, per position",7.7423318080829215,6.231876485929079
+10,all sessions,bspline_mm,k-means,averaged rows,9.081008488725928,7.341667975746339
+10,all sessions,bspline_mm,k-means,"sample rows, per sample",9.098334708370365,7.351096717959143
+10,all sessions,bspline_mm,k-means,"sample rows, per position",8.436603939709325,6.664879014100762
+10,all sessions,bspline_mm,CNN,averaged rows,6.315078292142969,3.532487668970985
+10,all sessions,bspline_mm,CNN,"sample rows, per sample",5.956024177581063,3.490931948507974
+10,all sessions,bspline_mm,CNN,"sample rows, per position",5.762151371703553,3.3433756882942425
+10,sessions 1-3,tip_mm,baseline,averaged rows,52.879148961314385,51.876077562620544
+10,sessions 1-3,tip_mm,baseline,"sample rows, per sample",53.036408001801014,51.79796103917543
+10,sessions 1-3,tip_mm,baseline,"sample rows, per position",52.88513662625164,51.79796103917543
+10,sessions 1-3,tip_mm,linear,averaged rows,17.886915580955588,14.837237849617454
+10,sessions 1-3,tip_mm,linear,"sample rows, per sample",18.09439154030161,15.060769303824442
+10,sessions 1-3,tip_mm,linear,"sample rows, per position",17.86154234779853,14.824246717936155
+10,sessions 1-3,tip_mm,ridge,averaged rows,18.101946155932854,15.452843349954156
+10,sessions 1-3,tip_mm,ridge,"sample rows, per sample",18.093696517620444,15.06763242610979
+10,sessions 1-3,tip_mm,ridge,"sample rows, per position",17.862095022767615,14.805410870327792
+10,sessions 1-3,tip_mm,nonlinear,averaged rows,15.693706113419559,12.642369456896757
+10,sessions 1-3,tip_mm,nonlinear,"sample rows, per sample",19.71084293138807,10.88189987469217
+10,sessions 1-3,tip_mm,nonlinear,"sample rows, per position",19.026365610160802,10.54011825913588
+10,sessions 1-3,tip_mm,KNN,averaged rows,17.42027493685522,14.490505352363046
+10,sessions 1-3,tip_mm,KNN,"sample rows, per sample",16.53301465544422,14.410560820766955
+10,sessions 1-3,tip_mm,KNN,"sample rows, per position",15.602529886440225,13.715763833047154
+10,sessions 1-3,tip_mm,k-means,averaged rows,19.323438863915733,16.779742388590382
+10,sessions 1-3,tip_mm,k-means,"sample rows, per sample",18.99913872879621,15.096970871758101
+10,sessions 1-3,tip_mm,k-means,"sample rows, per position",17.527933025667206,14.832543172489366
+10,sessions 1-3,tip_mm,CNN,averaged rows,14.263315350297828,9.099117072703184
+10,sessions 1-3,tip_mm,CNN,"sample rows, per sample",12.608051662478086,8.490106541054711
+10,sessions 1-3,tip_mm,CNN,"sample rows, per position",12.112300820255957,8.18912616547474
+10,sessions 1-3,bspline_mm,baseline,averaged rows,26.430081527437014,21.74145090344949
+10,sessions 1-3,bspline_mm,baseline,"sample rows, per sample",26.50850344517088,21.849893668238305
+10,sessions 1-3,bspline_mm,baseline,"sample rows, per position",26.433014207828325,21.751792561290067
+10,sessions 1-3,bspline_mm,linear,averaged rows,8.806089112596766,6.110108009406503
+10,sessions 1-3,bspline_mm,linear,"sample rows, per sample",8.913300664015157,6.215305793050782
+10,sessions 1-3,bspline_mm,linear,"sample rows, per position",8.79375364502576,6.1370686288584295
+10,sessions 1-3,bspline_mm,ridge,averaged rows,8.922935620577514,6.382360916822714
+10,sessions 1-3,bspline_mm,ridge,"sample rows, per sample",8.912600393105071,6.214804031661842
+10,sessions 1-3,bspline_mm,ridge,"sample rows, per position",8.793598753302179,6.144449088475612
+10,sessions 1-3,bspline_mm,nonlinear,averaged rows,7.8548515440081355,5.088737087709839
+10,sessions 1-3,bspline_mm,nonlinear,"sample rows, per sample",9.710579133912034,4.610163788076142
+10,sessions 1-3,bspline_mm,nonlinear,"sample rows, per position",9.356434752732591,4.371855563163231
+10,sessions 1-3,bspline_mm,KNN,averaged rows,8.752242901462653,5.672603918408849
+10,sessions 1-3,bspline_mm,KNN,"sample rows, per sample",8.293152785833117,6.518334906851125
+10,sessions 1-3,bspline_mm,KNN,"sample rows, per position",7.818487889804169,6.095103764817581
+10,sessions 1-3,bspline_mm,k-means,averaged rows,9.702846081467085,7.66632246661476
+10,sessions 1-3,bspline_mm,k-means,"sample rows, per sample",9.552941206535992,7.54736030659448
+10,sessions 1-3,bspline_mm,k-means,"sample rows, per position",8.809043112214383,6.927535493997494
+10,sessions 1-3,bspline_mm,CNN,averaged rows,6.905727134782022,3.6420417870988646
+10,sessions 1-3,bspline_mm,CNN,"sample rows, per sample",6.166112680566387,3.557400548308272
+10,sessions 1-3,bspline_mm,CNN,"sample rows, per position",5.897129353056027,3.337065344568337
